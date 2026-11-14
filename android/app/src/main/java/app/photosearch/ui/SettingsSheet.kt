@@ -34,9 +34,12 @@ import app.photosearch.R
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsSheet(vm: MainViewModel, s: UiState, onDismiss: () -> Unit, onRequestAccess: () -> Unit, onOpenSettings: () -> Unit) {
+fun SettingsSheet(
+    vm: MainViewModel, cleanUp: CleanUpViewModel, s: UiState, onDismiss: () -> Unit, onRequestAccess: () -> Unit, onOpenSettings: () -> Unit,
+) {
     val ocr by vm.g.settings.ocrEnabled.collectAsStateWithLifecycle()
     val charging by vm.g.settings.onlyWhileCharging.collectAsStateWithLifecycle()
+    val stats by cleanUp.state.collectAsStateWithLifecycle()
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).navigationBarsPadding()
@@ -67,10 +70,30 @@ fun SettingsSheet(vm: MainViewModel, s: UiState, onDismiss: () -> Unit, onReques
             if (ocr) Text(stringResource(R.string.ocr_counts, c.ocrDone, c.total), style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = vm::indexNow, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.index_now)) }
-                if (s.progress != null) OutlinedButton(onClick = vm::pauseIndexing, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.pause)) }
+                if (s.progress != null || stats.status.state == StatsStatus.State.RUNNING) {
+                    OutlinedButton(onClick = vm::pauseIndexing, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.pause)) }
+                }
             }
             Toggle(stringResource(R.string.only_charging), stringResource(R.string.only_charging_body), charging, vm::setOnlyWhileCharging)
             Toggle(stringResource(R.string.ocr_title), stringResource(R.string.ocr_body), ocr, vm::setOcr)
+
+            HorizontalDivider()
+            Section(stringResource(R.string.clean_up))
+            Text(stringResource(R.string.clean_up_settings), style = MaterialTheme.typography.bodyMedium)
+            val st = stats.status
+            when (st.state) {
+                StatsStatus.State.RUNNING -> stringResource(R.string.checking, st.measured, st.total)
+                StatsStatus.State.PAUSED -> stringResource(R.string.paused_checked, st.reason ?: "", st.measured, st.total)
+                StatsStatus.State.FINISHED -> stringResource(R.string.all_checked, st.total)
+                StatsStatus.State.IDLE -> null
+            }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            OutlinedButton(onClick = { onDismiss(); vm.openCleanUp() }, Modifier.heightIn(min = 48.dp), enabled = s.access != Access.NONE) {
+                Text(stringResource(R.string.open_clean_up))
+            }
+
+            HorizontalDivider()
+            Section(stringResource(R.string.questions))
+            Text(stringResource(R.string.questions_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             HorizontalDivider()
             Section(stringResource(R.string.privacy))

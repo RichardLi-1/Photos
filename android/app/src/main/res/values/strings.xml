@@ -40,4 +40,88 @@
     <string name="channel_indexing">Indexing</string>
     <string name="indexing_title">Indexing photos on this device</string>
     <string name="indexing_progress">%1$d of %2$d</string>
+    <!-- shared -->
+    <string name="back">Back</string>
+    <string name="close">Close</string>
+    <string name="dismiss">Dismiss</string>
+    <string name="refresh">Refresh</string>
+    <string name="cancel">Cancel</string>
+    <string name="confirm">Confirm</string>
+    <string name="delete">Delete</string>
+    <string name="create">Create</string>
+    <string name="show_all_n">Show all %1$d</string>
+    <string name="more_n">+%1$d</string>
+    <!-- match card -->
+    <string name="match_card">Why it matched</string>
+    <string name="same_place">Same place</string>
+    <string name="keywords">Keywords</string>
+    <string name="search_for">Search for “%1$s”</string>
+    <string name="not_indexed">This photo isn’t indexed yet.</string>
+    <!-- selection -->
+    <plurals name="n_selected">
+        <item quantity="one">%d selected</item>
+        <item quantity="other">%d selected</item>
+    </plurals>
+    <plurals name="n_photos">
+        <item quantity="one">%d photo</item>
+        <item quantity="other">%d photos</item>
+    </plurals>
+    <string name="select">Select</string>
+    <string name="selected">Selected</string>
+    <string name="not_selected">Not selected</string>
+    <string name="clear_selection">Clear selection</string>
+    <string name="add_to_album">Add to album</string>
+    <string name="save_as_album">Save as album</string>
+    <string name="new_album">New album</string>
+    <string name="new_album_ellipsis">New album…</string>
+    <string name="album_name">Album name</string>
+    <string name="no_albums">No albums yet.</string>
+    <!-- Ask and commands -->
+    <string name="ask_body">Answering questions needs an on-device language model, which this version doesn’t have yet. Here are the photos that match “%1$s”.</string>
+    <string name="clean_up_card">Clean Up finds %1$s and keeps the best photo of each group.</string>
+    <string name="clean_up_all_kinds">duplicates, blurry photos, screenshots and accidental shots</string>
+    <string name="open_clean_up">Open Clean Up</string>
+    <!-- Clean Up -->
+    <string name="clean_up">Clean Up</string>
+    <string name="clean_up_title">Photos you may not need</string>
+    <string name="clean_up_body">Nothing is deleted until you tap Delete. Deleted photos go to the trash, where you can restore them for 30 days.</string>
+    <string name="filter_all">All</string>
+    <string name="filter_duplicates">Duplicates</string>
+    <string name="filter_blurry">Blurry</string>
+    <string name="filter_screenshots">Screenshots</string>
+    <string name="filter_documents">Documents</string>
+    <string name="filter_accidental">Accidental</string>
+    <string name="kind_exact">Exact duplicates</string>
+    <string name="kind_near">Near-duplicates</string>
+    <string name="kind_burst">Burst</string>
+    <string name="kind_blurry">Blurry</string>
+    <string name="kind_screenshot">Screenshots</string>
+    <string name="kind_document">Documents and receipts</string>
+    <string name="kind_accidental">Accidental shots</string>
+    <string name="select_all">Select all</string>
+    <string name="select_none">Select none</string>
+    <string name="delete_others">Delete others</string>
+    <string name="delete_selected">Delete selected</string>
+    <string name="nothing_marked">Nothing marked to delete.</string>
+    <string name="tap_to_delete">Tap the photos you want to delete.</string>
+    <plurals name="marked_to_delete">
+        <item quantity="one">%d photo marked to delete. Tap a photo to keep or remove it.</item>
+        <item quantity="other">%d photos marked to delete. Tap a photo to keep or remove it.</item>
+    </plurals>
+    <string name="keep">Keep</string>
+    <string name="keep_best">Keep · best</string>
+    <string name="delete_reason">Delete · %1$s</string>
+    <string name="kept">Kept</string>
+    <string name="marked">Marked to delete</string>
+    <string name="mark_to_delete">Mark to delete</string>
+    <string name="nothing_to_clean">Nothing to clean up</string>
+    <string name="still_checking">Still checking photos; more may show up when that’s done.</string>
+    <string name="looking">Looking for duplicates, blurry photos and screenshots…</string>
+    <string name="couldnt_look">Couldn’t look for photos to clean up</string>
+    <string name="checking">Checking sharpness and duplicates: %1$d of %2$d photos. Groups fill in as photos are checked.</string>
+    <string name="paused_checked">%1$s · %2$d of %3$d photos checked</string>
+    <string name="all_checked">All %1$d photos checked</string>
+    <string name="clean_up_settings">Finds duplicates, blurry photos, screenshots and accidental shots on this phone. Photos are checked in the background after indexing, with the same battery rules.</string>
+    <string name="questions">Questions and commands</string>
+    <string name="questions_body">Type a question (“when did I go to the beach?”) to see the matching photos; answering it needs an on-device language model, which this version doesn’t have yet. Commands (“make an album of these”, “delete blurry screenshots”) always show a preview and wait for Confirm.</string>
 </resources>

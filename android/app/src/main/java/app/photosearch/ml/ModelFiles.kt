@@ -42,6 +42,11 @@ class ModelFiles(private val context: Context) {
         const val CALIBRATION = "calibration.json"
         const val CONCEPTS = "concepts.json"
         const val CONCEPT_VECTORS = "concepts_f16.bin"
+        // Shared with the iOS/Mac apps: copied from ios/Core/Models at build time (app/build.gradle.kts)
+        const val PLACE_HEAD = "place_head.f32"
+        const val PLACE_HEAD_META = "place_head.json"
+        const val TAGS = "siglip2_tags.f16"
+        const val TAGS_META = "siglip2_tags.json"
     }
 }
 

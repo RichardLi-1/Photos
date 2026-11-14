@@ -1,0 +1,6 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <!-- sparkles: Clean Up -->
+    <path android:fillColor="#FF000000"
+        android:pathData="M10,3l1.6,4.4L16,9l-4.4,1.6L10,15l-1.6,-4.4L4,9l4.4,-1.6zM18,13l0.9,2.1L21,16l-2.1,0.9L18,19l-0.9,-2.1L15,16l2.1,-0.9z" />
+</vector>

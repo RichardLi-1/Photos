@@ -23,7 +23,8 @@ import kotlinx.coroutines.withContext
 /**
  * Incremental, resumable indexing: sync with MediaStore, then embed (and optionally OCR) pending photos in small
  * batches. Each batch is persisted before the next starts, so if the system stops the work (constraints lost, 10-minute
- * limit, reboot) the next run continues where this one stopped. Long runs show a foreground notification.
+ * limit, Android 16's job quotas, reboot) the next run continues where this one stopped. Long runs show a foreground
+ * notification. When a run ends, Clean Up's stats pass (StatsWorker) is queued after it.
  */
 class IndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     private val g = AppGraph.get(context)
@@ -34,11 +35,14 @@ class IndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
     private suspend fun work(): Result {
         if (!g.encoder.modelsAvailable) return Result.failure(workDataOf(KEY_ERROR to "models missing"))
         g.ensureLoaded()
+        // "Same place" vectors are projected as photos are embedded (a few ms each); never let them fail indexing
+        val places = runCatching { g.places?.also { it.ensureLoaded(g.index) } }.getOrNull()
         val sync = g.scanner.sync(g.db)
         if (sync.removed.isNotEmpty()) {
             val keep = g.db.embeddedIds()
             g.index.remove { it in keep }
             if (g.vectors.recordCount() > g.index.size * 5L / 4 + 64) g.vectors.compact(g.index) // >20% dead rows
+            runCatching { places?.drop { it in keep } }
         }
         var counts = g.db.counts()
         val ocrOn = g.settings.ocrEnabled.value
@@ -68,6 +72,7 @@ class IndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                 g.vectors.append(out)
                 out.forEach { (id, v) -> g.index.put(id, v) }
                 g.db.markEmbedded(out.map { it.first })
+                runCatching { places?.add(out) }
                 done += batch.size
                 setProgress(workDataOf(KEY_DONE to done, KEY_TODO to todo))
                 if (todo >= FOREGROUND_ABOVE) runCatching { setForeground(foregroundInfo(done, todo)) }
@@ -87,6 +92,8 @@ class IndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                 done += batch.size
                 setProgress(workDataOf(KEY_DONE to done, KEY_TODO to todo))
             }
+            // photos indexed before this app version had the place head
+            if (places != null && !isStopped) runCatching { places.backfill(g.index, stop = { isStopped }) }
         } finally {
             ocr?.close()
             g.encoder.releaseImage()
@@ -95,6 +102,7 @@ class IndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         if (IndexScheduler.NEW_PHOTOS_TAG in tags) {
             IndexScheduler.armNewPhotos(applicationContext, g.settings.onlyWhileCharging.value, ExistingWorkPolicy.APPEND_OR_REPLACE)
         }
+        if (!isStopped) IndexScheduler.scheduleStats(applicationContext, g.settings.onlyWhileCharging.value, afterIndexing = true)
         return if (isStopped) Result.retry() else Result.success(workDataOf(KEY_DONE to counts.embedded))
     }
 

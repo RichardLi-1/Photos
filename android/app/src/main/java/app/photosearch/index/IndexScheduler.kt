@@ -10,6 +10,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import app.photosearch.cleanup.StatsWorker
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.concurrent.TimeUnit
@@ -19,6 +20,8 @@ import java.util.concurrent.TimeUnit
  *   changes; KEEP so it never restarts a running job. Retries with backoff after being stopped (it resumes).
  * - new photos: re-run when MediaStore images change (content-URI trigger), same constraints.
  * - nightly: periodic, charging + battery-not-low + idle, as a safety net.
+ * - Clean Up stats: after each indexing run, same constraints (+ storage not low); never while indexing runs.
+ * Android 16+ counts all of these against the app's job runtime quota: every worker is resumable, so a stop only delays.
  */
 object IndexScheduler {
     private const val CATCH_UP = "index-catch-up"
@@ -52,8 +55,38 @@ object IndexScheduler {
     }
 
     const val NEW_PHOTOS_TAG = "new-photos"
+    private const val STATS = "cleanup-stats"
 
-    fun pause(context: Context) = WorkManager.getInstance(context).cancelUniqueWork(CATCH_UP)
+    /**
+     * Clean Up's stats pass. After indexing it is appended (a pass that is just ending still gets a successor);
+     * when Clean Up opens it is only started if none is pending.
+     */
+    fun scheduleStats(context: Context, onlyWhileCharging: Boolean, afterIndexing: Boolean = false) {
+        val c = Constraints.Builder().setRequiresBatteryNotLow(true).setRequiresCharging(onlyWhileCharging)
+            .setRequiresStorageNotLow(true).build()
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            STATS, if (afterIndexing) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<StatsWorker>().setConstraints(c)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 5, TimeUnit.MINUTES).build(),
+        )
+    }
+
+    /** The user's Pause: stops indexing and the stats pass (both resume on the next "Index now" or app start). */
+    fun pause(context: Context) {
+        val wm = WorkManager.getInstance(context)
+        wm.cancelUniqueWork(CATCH_UP)
+        wm.cancelUniqueWork(STATS)
+    }
+
+    /** The stats pass: the running or waiting request, if any. */
+    fun stats(context: Context): Flow<WorkInfo?> =
+        WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(STATS).map { infos ->
+            infos.firstOrNull { it.state == WorkInfo.State.RUNNING } ?: infos.firstOrNull { !it.state.isFinished }
+        }
+
+    /** True while the catch-up indexer runs. */
+    fun indexing(context: Context): Flow<Boolean> =
+        WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(CATCH_UP).map { infos -> infos.any { it.state == WorkInfo.State.RUNNING } }
 
     /** Running progress of the catch-up job (done, todo), or null when idle. */
     fun progress(context: Context): Flow<Pair<Int, Int>?> =

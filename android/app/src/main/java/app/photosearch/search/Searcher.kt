@@ -18,7 +18,8 @@ data class SearchResult(val hits: List<SearchHit>, val query: ParsedQuery?, val 
 
 /**
  * Hybrid retrieval, ported from search/photosearch/search.py: embedding cosine (text, image or both) fused by
- * reciprocal rank with OCR keyword hits, inside an optional date range parsed from the query.
+ * reciprocal rank with OCR keyword hits, inside an optional date range parsed from the query. Image-only queries
+ * ("more like this", a picked photo) also get shooting-session propagation, as in search.py.
  * Dependencies are plain functions so the ranking runs in JVM unit tests without models or a database.
  */
 class Searcher(
@@ -51,7 +52,11 @@ class Searcher(
         val q = FloatArray(index.dim).also { s -> vecs.forEach { v -> for (i in s.indices) s[i] += v[i] } }
         normalize(q)
 
-        val sim = index.scores(q)
+        var sim = index.scores(q)
+        if (imageVec != null && text == null) { // "more like this": the same shooting session inherits a strong match's score
+            val times = takenMs()
+            sim = Sessions.propagate(sim, Sessions.assign(List(sim.size) { times[index.idAt(it)] }))
+        }
         for (r in sim.indices) {
             val id = index.idAt(r)
             if ((allowed != null && id !in allowed) || id == req.similarTo) sim[r] = Float.NEGATIVE_INFINITY

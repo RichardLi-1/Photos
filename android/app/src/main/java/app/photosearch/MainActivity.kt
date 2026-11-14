@@ -16,6 +16,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import app.photosearch.tools.PhotoTools
 import app.photosearch.ui.Access
+import app.photosearch.ui.CleanUpViewModel
 import app.photosearch.ui.MainScreen
 import app.photosearch.ui.MainViewModel
 import app.photosearch.ui.PhotoSearchTheme
@@ -25,8 +26,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/**
+ * One activity, edge to edge (enforced from Android 15; no opt-out when targeting 16+). Back is handled only through
+ * the predictive-back APIs (OnBackPressedDispatcher / Compose handlers): targeting Android 16 means onBackPressed and
+ * KEYCODE_BACK are never delivered. No fixed orientation or size: Android 16+ ignores those on large screens anyway.
+ */
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
+    private val cleanUp: CleanUpViewModel by viewModels()
 
     private val mediaPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         vm.onResume()
@@ -51,7 +58,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             PhotoSearchTheme {
                 MainScreen(
-                    vm,
+                    vm, cleanUp,
                     onRequestAccess = { mediaPermission.launch(MainViewModel.permissionsToRequest()) },
                     onOpenSettings = {
                         startActivity(Intent(SystemSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null)))
