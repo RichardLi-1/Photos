@@ -14,12 +14,12 @@ type Props = {
   onClear: () => void;
   agentMode: boolean;
   onAgentMode: (on: boolean) => void;
-  links?: ReactNode;     // small text links above the pill (Albums · Recently Deleted)
+  inset?: number;        // px kept clear on the left (the docked sidebar): the pill centres over the wall
   children?: ReactNode;  // shown above the pill (the Ask answer / agent card)
 };
 
 /** Floating liquid-glass search pill. Enter searches (or asks, for a question); Esc clears; drop or pick a photo to search by image. */
-export function SearchBar({ text, onText, placeholder, status, image, onSearch, onImage, onClear, agentMode, onAgentMode, links, children }: Props) {
+export function SearchBar({ text, onText, placeholder, status, image, onSearch, onImage, onClear, agentMode, onAgentMode, inset = 0, children }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const preview = useObjectUrl(image);
@@ -29,6 +29,7 @@ export function SearchBar({ text, onText, placeholder, status, image, onSearch, 
     const key = (e: KeyboardEvent) => {
       const el = input.current, active = document.activeElement;
       if (!el || active === el || e.metaKey || e.ctrlKey || e.altKey || e.key.length !== 1) return;
+      if (e.key === " " && active && active !== document.body) return;  // Space presses the focused button (sidebar items, tiles)
       if (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || (active as HTMLElement)?.isContentEditable) return;
       el.focus();
     };
@@ -40,14 +41,10 @@ export function SearchBar({ text, onText, placeholder, status, image, onSearch, 
   const toAgent = agentMode || isCommand(text);
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-[max(24px,env(safe-area-inset-bottom))] z-30 flex flex-col items-center gap-2 px-4">
-      {(status || links) && (
-        <div className="relative flex w-full max-w-[720px] justify-center">
-          {status && (
-            <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-x-1.5 gap-y-1 rounded-full bg-black/45 px-3 py-1 text-xs text-white backdrop-blur-md">{status}</div>
-          )}
-          {links && !status && <div className="pointer-events-auto absolute right-2 bottom-0 flex gap-1">{links}</div>}
-        </div>
+    <div className="pointer-events-none fixed inset-x-0 bottom-[max(24px,env(safe-area-inset-bottom))] z-30 flex flex-col items-center gap-2 px-4"
+      style={{ left: inset }}>
+      {status && (
+        <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-x-1.5 gap-y-1 rounded-full bg-black/45 px-3 py-1 text-xs text-white backdrop-blur-md">{status}</div>
       )}
       {children}
       <Glass className="pointer-events-auto flex w-full max-w-[720px] items-center gap-3 px-6 py-3 sm:px-8 sm:py-4">

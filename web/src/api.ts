@@ -37,8 +37,11 @@ export type Stats = {
   embedded: number;
   albums: Record<string, number>;
   date_range?: [string | null, string | null];
-  demo?: { ask: boolean; upload: boolean; agent_writes: boolean; credits: string };  // hosted demo only (search/demo)
+  demo?: Demo;  // hosted demo only (search/demo)
 };
+/** The hosted demo's switches. With `agent_writes`, the agent edits a per-visitor sandbox that resets after `sandbox_minutes`. */
+export type Demo = { ask: boolean; upload: boolean; agent_writes?: boolean; sandbox_minutes?: number; credits: string;
+  hero?: number };  // hero: a photo with a sharp full-screen version, for the scroll panel
 
 /** /api/ask: a local VLM plans the search, then looks at the top hits and keeps the true matches (search/photosearch/ask.py). */
 export type AskPlan = {
@@ -76,6 +79,13 @@ export type AgentReply = {
   undo?: { id: string; label: string };
 };
 export type AlbumPage = { album: { id: number; name: string; count: number }; photos: { id: number }[] };
+/** GET /api/albums (photosearch/tools.py list_albums): the user's albums, sorted by name; count excludes trashed photos. */
+export type Album = AgentAlbum & { created?: string | null; updated?: string | null };
+/** GET /api/trash (list_trash): Recently Deleted, newest first. */
+export type TrashPage = {
+  total: number;
+  photos: { id: number; reason?: string | null; days_in_trash?: number; trashed_at?: string | null }[];
+};
 
 /** search/api_ask.py: is the model loaded yet, and is Ask queued behind another on-device ML job? */
 export type AskStatus = { loaded: boolean; queued: boolean };
@@ -138,8 +148,21 @@ export const api = {
     cancel: (session_id: string, pending_id: string) => post<AgentReply>("/api/agent/cancel", { session_id, pending_id }),
     undo: (session_id: string, undo_id: string) => post<AgentReply>("/api/agent/undo", { session_id, undo_id }),
   },
-  album: (id: number) => fetch(`/api/albums/${id}?limit=200`).then(json<AlbumPage>),
+  albums: () => fetch("/api/albums").then(json<{ albums: Album[] }>).then((r) => list(r.albums)),
+  album: (id: number, offset = 0) =>
+    fetch(`/api/albums/${id}?limit=${PAGE_MAX}${offset ? `&offset=${offset}` : ""}`).then(json<AlbumPage>).then((r) => ({ ...r, photos: list(r.photos) })),
+  trash: (offset = 0, limit = PAGE_MAX) =>
+    fetch(`/api/trash?limit=${limit}${offset ? `&offset=${offset}` : ""}`).then(json<TrashPage>).then((r) => ({ total: r.total ?? 0, photos: list(r.photos) })),
 };
+
+/** The tools API caps listings at 200 per call (photosearch/tools.py MAX_LIMIT). */
+const PAGE_MAX = 200;
+
+/** A 200 that isn't the JSON we expect (a proxy's HTML page, an older server) reads as an error, not as an empty list. */
+function list<T>(xs: T[] | undefined): T[] {
+  if (!Array.isArray(xs)) throw new Error("unexpected response from the server");
+  return xs;
+}
 
 function post<T>(url: string, body: unknown): Promise<T> {
   return fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).then(json<T>);

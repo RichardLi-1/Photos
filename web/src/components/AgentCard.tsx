@@ -13,13 +13,14 @@ type Props = {
   onSend: (text: string) => void;
   onAlbum: (a: AgentAlbum) => void;
   onClose: () => void;
+  note?: string | null;  // hosted demo sandbox: "Changes you make here are only visible to you…"
 };
 
 const ICON: Record<AgentStep["status"], string> = { done: "✓", pending: "⏳", failed: "✕", skipped: "–", cancelled: "–", partial: "◐" };
 const MAX_THUMBS = 36;
 
 /** Glass card above the pill: the agent's reply, its step checklist, and Confirm / Cancel / Undo. Esc or ✕ closes. */
-export function AgentCard({ data, busy, error, albumId, onConfirm, onCancel, onUndo, onSend, onAlbum, onClose }: Props) {
+export function AgentCard({ data, busy, error, albumId, onConfirm, onCancel, onUndo, onSend, onAlbum, onClose, note }: Props) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", key);
@@ -89,6 +90,7 @@ export function AgentCard({ data, busy, error, albumId, onConfirm, onCancel, onU
                   <span className="truncate text-[12px] text-black/45 dark:text-white/50">{data.undo.label}</span>
                 </div>
               )}
+              {note && (pending || data.undo) && <p className="mt-2.5 text-[12px] leading-snug text-black/50 dark:text-white/55">{note}</p>}
             </>
           )}
         </div>

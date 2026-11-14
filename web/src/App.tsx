@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { isCommand } from "./agent";
 import { api, queryKey, type AgentAlbum, type AgentReply, type MatchContext, type Query } from "./api";
 import { isQuestion } from "./ask";
@@ -8,13 +8,18 @@ import { AskCard } from "./components/AskCard";
 import { Edges } from "./components/Edges";
 import { MatchCard } from "./components/MatchCard";
 import { SearchBar } from "./components/SearchBar";
+import { Sidebar, SidebarToggle } from "./components/Sidebar";
 import { TestBadge } from "./components/TestBadge";
 import { Wall } from "./components/Wall";
 import { emptyMessage, parsedChips } from "./parsed";
+import { changedLibrary, initialOpen, isOpen, LIBRARY, LIBRARY_KEYS, nextOffset, openReducer, sandboxNote, viewStatus, wallInset, WIDE_QUERY, type View } from "./sidebar";
 import { startVisits } from "./visits";
+import { CASE_STUDY } from "./writeups";
 
 const PAGE = 400;
 const STRIPES = new URLSearchParams(location.search).has("stripes");  // debug: high-contrast backdrop for the glass
+const SIDEBAR_ID = "sidebar";
+const DOCKED_KEY = "photos.sidebar.docked";  // "0" = the person hid the docked sidebar (a per-browser preference)
 
 type Ask = { question: string; file: File | null };
 type Agent = { data: AgentReply | null; busy: boolean; error: string | null; album?: { id: number; ids: number[] } | null };
@@ -30,10 +35,26 @@ export default function App() {
   const [picked, setPicked] = useState<{ id: number; rect: DOMRect } | null>(null);
   const [agent, setAgent] = useState<Agent | null>(null);
   const [agentMode, setAgentMode] = useState(false);
+  const [view, setView] = useState<View>(LIBRARY);  // the wall under any search: Library, an album, Recently deleted
   const session = useRef<string | undefined>(undefined);
   const qc = useQueryClient();
   const closeCard = useCallback(() => setPicked(null), []);
   const reset = useCallback(() => { setText(""); setImage(null); setQuery(null); setAsk(null); setAgent(null); }, []);
+
+  // Sidebar: docked beside the wall on wide screens (unless hidden), a drawer over a dim backdrop on narrow ones.
+  const wide = useMedia(WIDE_QUERY);
+  const [side, sideDo] = useReducer(openReducer, undefined, () => initialOpen(readPref(DOCKED_KEY) !== "0"));
+  useEffect(() => writePref(DOCKED_KEY, side.docked ? null : "0"), [side.docked]);
+  useEffect(() => { if (wide) sideDo({ type: "close" }); }, [wide]);  // a drawer left open doesn't reappear after a resize
+  const sideOpen = isOpen(side, wide), drawer = !wide && sideOpen, inset = wallInset(side, wide);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const closeDrawer = useCallback(() => { sideDo({ type: "close" }); toggle.current?.focus({ preventScroll: true }); }, []);
+  const select = useCallback((v: View) => {
+    reset();
+    setView(v);
+    window.scrollTo({ top: 0 });
+    if (!wide) { sideDo({ type: "picked", wide }); toggle.current?.focus({ preventScroll: true }); }
+  }, [reset, wide]);
 
   // The agent: one request at a time; every reply replaces the card. Mutations make cached searches stale (trash hides photos).
   const agentCall = useCallback(async (run: (sid: string | undefined) => Promise<AgentReply>, mutates = false) => {
@@ -42,7 +63,7 @@ export default function App() {
       const data = await run(session.current);
       session.current = data.session_id;
       setAgent({ data, busy: false, error: null });
-      if (mutates || data.undo) qc.invalidateQueries({ queryKey: ["search"] });
+      if (changedLibrary(data, mutates)) for (const queryKey of LIBRARY_KEYS) qc.invalidateQueries({ queryKey });
     } catch (e) {
       setAgent({ data: null, busy: false, error: (e as Error).message });
     }
@@ -75,6 +96,30 @@ export default function App() {
     getNextPageParam: (last, pages) => (pages.length * PAGE < last.total ? pages.length * PAGE : undefined),
     staleTime: Infinity,
   });
+  // Sidebar data (same-origin, so the demo's per-visitor cookie rides along). Agent changes invalidate these (LIBRARY_KEYS).
+  const albums = useQuery({ queryKey: ["albums"], queryFn: api.albums, staleTime: 60_000, retry: 1 });
+  const trashTotal = useQuery({ queryKey: ["trash", "total"], queryFn: () => api.trash(0, 1), select: (r) => r.total, staleTime: 60_000, retry: false });
+  const albumId = view.kind === "album" ? view.id : null;
+  const album = useInfiniteQuery({
+    queryKey: ["album", albumId],
+    queryFn: ({ pageParam }) => api.album(albumId!, pageParam),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => nextOffset(pages.map((p) => p.photos.length), last.album.count),
+    enabled: albumId !== null,
+    retry: false,
+  });
+  const trash = useInfiniteQuery({
+    queryKey: ["trash", "list"],
+    queryFn: ({ pageParam }) => api.trash(pageParam),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => nextOffset(pages.map((p) => p.photos.length), last.total),
+    enabled: view.kind === "trash",
+    retry: false,
+  });
+  // An album the agent just deleted (or renamed away in another tab) drops the wall back to the library.
+  useEffect(() => {
+    if (view.kind === "album" && albums.data && !albums.data.some((a) => a.id === view.id)) setView(LIBRARY);
+  }, [albums.data, view]);
   const search = useQuery({
     queryKey: ["search", ...(query ? queryKey(query) : [])],
     queryFn: async () => {
@@ -115,7 +160,7 @@ export default function App() {
     setPicked(null);
     window.scrollTo({ top: 0 });
     history.replaceState(null, "", query?.kind === "text" ? `?q=${encodeURIComponent(query.q)}` : location.pathname + keepFlags());
-  }, [query, ask, agent?.data]);
+  }, [query, ask, agent?.data, view]);
 
   const answer = ask ? asked.data : undefined;
   const verified = useMemo(() => new Set(answer?.results.filter((r) => r.verified).map((r) => r.id)), [answer]);
@@ -133,14 +178,30 @@ export default function App() {
   useEffect(() => { if (!agent) setLastAgentIds(undefined); else if (agentIds?.length) setLastAgentIds(agentIds); }, [agent, agentIds]);
   const shownAgentIds = agent ? (agentIds?.length ? agentIds : lastAgentIds) : undefined;
 
+  // Under any search, answer or agent reply: the sidebar's view (the library, an album, Recently deleted).
+  const viewIds = view.kind === "album" ? (album.data?.pages.flatMap((p) => p.photos.map((x) => x.id)) ?? [])
+    : view.kind === "trash" ? (trash.data?.pages.flatMap((p) => p.photos.map((x) => x.id)) ?? [])
+    : (browse.data?.pages.flatMap((p) => p.ids) ?? []);
+  const more = view.kind === "album" ? album : view.kind === "trash" ? trash : browse;
+  const onEnd = () => more.hasNextPage && !more.isFetchingNextPage && more.fetchNextPage();
+  const trashCount = trash.data?.pages[0]?.total ?? trashTotal.data;
+  const viewText = viewStatus(view.kind === "album"
+    ? { kind: "album", name: album.data?.pages[0]?.album.name ?? albums.data?.find((a) => a.id === view.id)?.name,
+        total: album.data?.pages[0]?.album.count, loading: album.isPending, error: album.error?.message }
+    : view.kind === "trash" ? { kind: "trash", total: trash.data?.pages[0]?.total, loading: trash.isPending, error: trash.error?.message }
+    : { kind: "library" });
+  const covered = !!(query || ask || agent);  // a search, answer or agent reply is on the wall: no sidebar item is current
+  const note = sandboxNote(stats.data?.demo);
+
   // While an answer is pending the current wall stays put; then it shows the answer's results, verified first.
   const ids = shownAgentIds ?? (answer ? answer.results.map((r) => r.id)
     : query ? (search.data?.results.map((r) => r.id) ?? [])
-    : (browse.data?.pages.flatMap((p) => p.ids) ?? []));
+    : viewIds);
   const browsing = !query && !answer && !shownAgentIds;
   const n = stats.data?.photos;
   const chips = parsedChips(search.data?.parsed);
-  const status = !query || agent ? null
+  const status = agent || ask ? null
+    : !query ? viewText
     : search.isFetching ? "Searching…"
     : search.error ? `Search failed: ${(search.error as Error).message}`
     : search.data && !search.data.results.length ? emptyMessage(search.data.parsed, stats.data?.date_range)
@@ -149,12 +210,13 @@ export default function App() {
 
   return (
     <main className="min-h-dvh">
+      {/* Everything but the sidebar and its button goes inert while the drawer is open (focus and screen readers stay in it). */}
+      <div inert={drawer}>
       {STRIPES && <div className="fixed inset-0 bg-[repeating-linear-gradient(90deg,#111_0_24px,#fff_24px_48px),repeating-linear-gradient(0deg,transparent_0_46px,#e33_46px_48px)]" />}
-      {!STRIPES && <Wall ids={ids} onEnd={browsing ? () => browse.hasNextPage && browse.fetchNextPage() : undefined}
-        verified={answer && !shownAgentIds ? verified : undefined} story={browsing && !ask && !agent ? { photos: n } : null}
+      {!STRIPES && <Wall ids={ids} onEnd={browsing ? onEnd : undefined} inset={inset}
+        verified={answer && !shownAgentIds ? verified : undefined} story={browsing && view.kind === "library" && !ask && !agent ? { photos: n, hero: stats.data?.demo?.hero } : null}
         onPick={(id, rect) => setPicked({ id, rect })} />}
       <Edges />
-      <TestBadge />
       {picked && (
         <MatchCard key={picked.id} id={picked.id} anchor={picked.rect} ctx={ctx} onClose={closeCard}
           onMore={(id, place) => { setPicked(null); setImage(null); setAsk(null); setQuery({ kind: "similar", id, place }); }} />
@@ -174,23 +236,30 @@ export default function App() {
         onClear={reset}
         agentMode={agentMode}
         onAgentMode={setAgentMode}
-        links={!ask && !agent && (
-          <>
-            <LinkChip onClick={() => sendAgent("show my albums")}>Albums</LinkChip>
-            <LinkChip onClick={() => sendAgent("show trash")}>Recently Deleted</LinkChip>
-          </>
-        )}
+        inset={inset}
       >
         {agent && (
           <AgentCard data={agent.data} busy={agent.busy} error={agent.error} albumId={agent.album?.id}
             onConfirm={agentConfirm} onCancel={agentCancel} onUndo={agentUndo} onSend={sendAgent} onAlbum={openAlbum}
-            onClose={reset} />
+            onClose={reset} note={wide && sideOpen ? null : note /* one note on screen: the docked sidebar already shows it */} />
         )}
         {ask && (
           <AskCard key={ask.question} data={asked.data} error={asked.error} pending={asked.isFetching}
             hasImage={!!ask.file} onRetry={() => asked.refetch()} onClose={reset} />
         )}
       </SearchBar>
+      </div>
+      <p className="sr-only" aria-live="polite">{covered ? "" : viewText}</p>{/* outside the inert part: picking in the drawer announces */}
+
+      <Sidebar id={SIDEBAR_ID} open={sideOpen} modal={!wide} current={covered ? null : view} onSelect={select} onClose={closeDrawer}
+        libraryCount={browse.data?.pages[0]?.total}
+        albums={{ list: albums.data, loading: albums.isPending, error: albums.error?.message ?? null, retry: () => void albums.refetch() }}
+        trashCount={trashCount} note={note} readHref={`?read=${CASE_STUDY}`} />
+      {/* top-left, like the sidebar button beside a Mac window's traffic lights: same place whether the sidebar is open or not */}
+      <div className="fixed top-[calc(max(12px,env(safe-area-inset-top))+10px)] left-[calc(max(12px,env(safe-area-inset-left))+10px)] z-50 flex items-center gap-2">
+        <SidebarToggle ref={toggle} open={sideOpen} controls={SIDEBAR_ID} onClick={() => sideDo({ type: "toggle", wide })} />
+        <TestBadge inline />
+      </div>
     </main>
   );
 }
@@ -199,13 +268,24 @@ function Chip({ children }: { children: string }) {
   return <span className="rounded-full bg-white/20 px-2 py-px">{children}</span>;
 }
 
-function LinkChip({ onClick, children }: { onClick: () => void; children: string }) {
-  return (
-    <button onClick={onClick}
-      className="rounded-full bg-black/45 px-3 py-1 text-xs text-white/90 backdrop-blur-md hover:bg-black/60 hover:text-white">
-      {children}
-    </button>
-  );
+/** Live match for a media query (the sidebar's docked/drawer breakpoint). */
+function useMedia(q: string) {
+  const [on, setOn] = useState(() => typeof matchMedia !== "undefined" && matchMedia(q).matches);
+  useEffect(() => {
+    const m = matchMedia(q), change = () => setOn(m.matches);
+    change();
+    m.addEventListener("change", change);
+    return () => m.removeEventListener("change", change);
+  }, [q]);
+  return on;
+}
+
+/** Per-browser UI preferences; storage can be missing or throw (private windows, blocked site data). */
+function readPref(k: string) {
+  try { return localStorage.getItem(k); } catch { return null; }
+}
+function writePref(k: string, v: string | null) {
+  try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* not kept: fine */ }
 }
 
 /** Debug flags (?stripes, ?noglass) survive the URL rewrite. */

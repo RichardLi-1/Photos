@@ -53,6 +53,44 @@ body {
   }
 }
 
+/* Sidebar (components/Sidebar.tsx): a cooler, slightly greyer glass than the cards, like a Mac sidebar, so it still
+   reads as a panel over the white (or black) page beside the wall. */
+.sidebar-glass {
+  background: rgb(244 244 248 / 0.78);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.55),
+    0 0 0 0.5px rgb(0 0 0 / 0.06),
+    0 18px 50px rgb(0 0 0 / 0.12),
+    0 2px 6px rgb(0 0 0 / 0.05);
+}
+@media (prefers-color-scheme: dark) {
+  .sidebar-glass {
+    background: rgb(38 38 42 / 0.72);
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.1),
+      0 18px 50px rgb(0 0 0 / 0.55);
+  }
+}
+/* Slides in from the left; hidden (and out of the tab order) once it has slid away. */
+.sidebar {
+  transition: transform 340ms cubic-bezier(0.32, 0.72, 0, 1), visibility 0s;
+}
+.sidebar[data-open="false"] {
+  transform: translateX(calc(-100% - 24px));
+  visibility: hidden;
+  transition: transform 260ms cubic-bezier(0.4, 0, 1, 1), visibility 0s linear 260ms;
+}
+.sidebar-backdrop {
+  transition: opacity 260ms ease;
+}
+.sidebar-backdrop[data-open="false"] {
+  opacity: 0;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sidebar, .sidebar[data-open="false"], .sidebar-backdrop { transition: none; }
+}
+
 /* Progressive-blur glass edges around the viewport (stacked layers, stronger toward the edge). */
 .edge {
   position: fixed;
@@ -93,3 +131,75 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .ask-breathe { animation: none; }
 }
+
+/* Writeups (?read=…, Writeup.tsx): long-form reading. Plain CSS because the text is rendered Markdown, not JSX
+   we can put utility classes on. Unlayered, so it wins over Tailwind's preflight resets. */
+.writeup { font-size: 17px; line-height: 1.55; overflow-wrap: break-word; }
+.writeup .back { display: inline-block; margin-bottom: 1.5rem; font-size: 14px; color: var(--color-ink-soft); text-decoration: none; }
+.writeup .back:hover { color: var(--color-ink); }
+.writeup h1 { font-size: clamp(1.9rem, 6vw, 2.5rem); line-height: 1.12; font-weight: 700; letter-spacing: -0.02em; text-wrap: balance; margin: 0 0 1.4rem; }
+.writeup h2 { font-size: 1.4rem; line-height: 1.25; font-weight: 650; letter-spacing: -0.01em; margin: 2.6rem 0 0.8rem; }
+.writeup h3 { font-size: 1.12rem; font-weight: 600; margin: 2rem 0 0.6rem; }
+.writeup p, .writeup ul, .writeup ol, .writeup pre, .writeup .table-scroll { margin: 0 0 1.15rem; }
+.writeup ul { list-style: disc; padding-left: 1.4rem; }
+.writeup ol { list-style: decimal; padding-left: 1.4rem; }
+.writeup li { margin: 0.3rem 0; }
+.writeup a:not(.back) { color: var(--color-accent); text-decoration: underline; text-underline-offset: 2px; }
+.writeup strong { font-weight: 600; }
+.writeup code { font: 0.86em ui-monospace, SFMono-Regular, Menlo, monospace; background: rgb(127 127 127 / 0.14); padding: 0.1em 0.35em; border-radius: 5px; }
+.writeup pre { overflow-x: auto; padding: 0.9rem 1rem; border-radius: 10px; background: rgb(127 127 127 / 0.12); line-height: 1.5; }
+.writeup pre code { background: none; padding: 0; }
+.writeup .table-scroll { overflow-x: auto; }
+.writeup table { border-collapse: collapse; font-size: 0.9em; min-width: 100%; }
+.writeup th, .writeup td { text-align: left; vertical-align: top; padding: 0.45rem 0.7rem; border-bottom: 1px solid rgb(127 127 127 / 0.25); }
+.writeup th { font-weight: 600; }
+.writeup del { color: var(--color-ink-soft); text-decoration-thickness: 1.5px; }
+.writeup .math { overflow-x: auto; overflow-y: hidden; margin: 0 0 1.15rem; padding: 0.2rem 0; }
+.writeup .katex { font-size: 1.08em; }
+.writeup figure { margin: 1.8rem 0; }
+.writeup figure img { display: block; max-width: 100%; max-height: 520px; height: auto; margin: 0 auto; border-radius: 12px; }
+.writeup figcaption { margin-top: 0.6rem; font-size: 14px; line-height: 1.5; color: var(--color-ink-soft); text-align: center; }
+.writeup figure + .table-scroll { margin-top: -0.6rem; }
+.writeup td del, .writeup td { white-space: nowrap; }
+.writeup p .katex, .writeup li .katex, .writeup figcaption .katex { white-space: nowrap; }  /* inline math stays on one line */
+@media (max-width: 480px) { .writeup .math .katex { font-size: 0.94em; } }  /* most display equations fit a phone */
+/* Soft edge (writeups): the page color fades in toward the edge, no white rim, no grey haze over text */
+.edge.soft::after { background: linear-gradient(var(--dir), var(--color-canvas) 0%, transparent 85%); }
+
+/* Writeup length slider (Writeup.tsx LengthSlider): iOS-style, a detent per version. */
+.writeup .length { margin: 0 0 2rem; padding: 14px 18px 12px; border-radius: 18px; background: rgb(127 127 127 / 0.08); }
+.writeup .length-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 6px; font-size: 14px; line-height: 1.3; }
+.writeup .length-value { font-weight: 600; }
+.writeup .length-writing { font-size: 13px; font-weight: 500; opacity: 0; transition: opacity 0.2s; color: transparent; background: linear-gradient(90deg, var(--color-ink-soft) 0%, var(--color-ink) 45%, var(--color-ink-soft) 90%); background-size: 220% 100%; -webkit-background-clip: text; background-clip: text; }
+.writeup .length-writing.on { opacity: 1; animation: writing-shimmer 0.9s linear infinite; }
+@keyframes writing-shimmer { from { background-position: 110% 0; } to { background-position: -110% 0; } }
+.writeup .length-row { display: flex; align-items: center; gap: 12px; }
+.writeup .length-end { font-size: 13px; color: var(--color-ink-soft); }
+.writeup .length-track { position: relative; flex: 1; height: 30px; }
+.writeup .length-track::before,
+.writeup .length-track::after { content: ""; position: absolute; left: 0; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; pointer-events: none; }
+.writeup .length-track::before { right: 0; background: rgb(127 127 127 / 0.28); }
+.writeup .length-track::after { width: calc(14px + (100% - 28px) * var(--f)); background: var(--color-accent); transition: width 0.28s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.writeup .length-ticks { position: absolute; inset: 0 14px; display: flex; justify-content: space-between; align-items: center; pointer-events: none; }
+.writeup .length-ticks i { width: 5px; height: 5px; border-radius: 50%; background: rgb(127 127 127 / 0.55); }
+.writeup .length-ticks i.on { background: rgb(255 255 255 / 0.9); }
+.writeup .length-track input { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; margin: 0; background: transparent; appearance: none; -webkit-appearance: none; cursor: pointer; }
+.writeup .length-track input::-webkit-slider-runnable-track { height: 30px; background: transparent; }
+.writeup .length-track input::-moz-range-track { height: 30px; background: transparent; }
+.writeup .length-track input::-webkit-slider-thumb { -webkit-appearance: none; width: 28px; height: 28px; margin-top: 1px; border-radius: 50%; background: #fff; box-shadow: 0 0.5px 4px rgb(0 0 0 / 0.12), 0 6px 13px rgb(0 0 0 / 0.12), 0 0 0 0.5px rgb(0 0 0 / 0.06); transition: transform 0.15s; }
+.writeup .length-track input::-moz-range-thumb { width: 28px; height: 28px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 0.5px 4px rgb(0 0 0 / 0.12), 0 6px 13px rgb(0 0 0 / 0.12), 0 0 0 0.5px rgb(0 0 0 / 0.06); }
+.writeup .length-track input:active::-webkit-slider-thumb { transform: scale(1.08); }
+.writeup .length-track input:focus-visible { outline: none; }
+.writeup .length-track input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-accent) 40%, transparent), 0 6px 13px rgb(0 0 0 / 0.12); }
+
+/* "Writing" pass when the length changes: each block sweeps in left to right, staggered (--d), like fast generation. */
+@keyframes gen-in {
+  from { opacity: 0; filter: blur(5px); transform: translateY(5px); -webkit-mask-position: 100% 0; mask-position: 100% 0; }
+  to { opacity: 1; filter: blur(0); transform: none; -webkit-mask-position: 0 0; mask-position: 0 0; }
+}
+.writeup .gen-block {
+  animation: gen-in 520ms cubic-bezier(0.2, 0.7, 0.2, 1) both; animation-delay: var(--d);
+  -webkit-mask-image: linear-gradient(90deg, #000 45%, transparent 55%); mask-image: linear-gradient(90deg, #000 45%, transparent 55%);
+  -webkit-mask-size: 260% 100%; mask-size: 260% 100%;
+}
+@media (prefers-reduced-motion: reduce) { .writeup .gen-block { animation: none; -webkit-mask-image: none; mask-image: none; } }
