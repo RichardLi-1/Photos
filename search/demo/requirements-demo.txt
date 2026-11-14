@@ -7,3 +7,9 @@ onnxruntime==1.31.0
 pillow==12.3.0      # imported by photosearch.search/library (no image decoding at runtime)
 pycountry==26.2.16  # place-name aliases in 29 languages (photosearch/places.py)
 ftfy==6.3.1         # open_clip's text clean, for identical tokens
+# Agent planner (search/llm_planner.py; idle unless DEMO_AGENT_LLM=1): llama.cpp's Python binding as the prebuilt CPU
+# wheel from the project's v0.3.36 GitHub release (2026-10-01; manylinux2014 x86_64, built with GGML_NATIVE=off, so an
+# AVX2 baseline), pinned by SHA-256: nothing is compiled in the image. Linux x86_64 only, which is what Fly runs.
+llama-cpp-python @ https://github.com/abetlen/llama-cpp-python/releases/download/v0.3.36/llama_cpp_python-0.3.36-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl#sha256=c8a3e98093e950d7a770f794842e36f2db82b2933e8762ed7b5ffd435011e8e4 ; platform_system == "Linux" and platform_machine == "x86_64"
+diskcache==5.6.3 ; platform_system == "Linux" and platform_machine == "x86_64"  # llama-cpp-python's own deps, pinned
+jinja2==3.1.6 ; platform_system == "Linux" and platform_machine == "x86_64"
