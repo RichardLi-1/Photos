@@ -13,6 +13,7 @@ Bundle layout (build_bundle.py):
 """
 from __future__ import annotations
 
+import contextvars
 import json
 import os
 import sqlite3
@@ -149,6 +150,11 @@ class DemoLibrary(Library):
         self._enc = encoder
 
 
+# Photo ids hidden from this request's results on top of the library's own trash: the visitor's sandbox trash
+# (demo_server sets it per request). One shared index for everyone; only this mask is per visitor.
+HIDDEN: contextvars.ContextVar[frozenset] = contextvars.ContextVar("demo_hidden_ids", default=frozenset())
+
+
 class DemoSearcher(Searcher):
     """Searcher whose X / Z are QMatrix objects loaded from the bundle (never re-read: the bundle is immutable)."""
 
@@ -178,6 +184,14 @@ class DemoSearcher(Searcher):
 
     def _place_space(self, X):  # precomputed in the bundle
         return self.Z
+
+    def live(self) -> np.ndarray:
+        """Every filter, search, similar and same-place query goes through this mask, so HIDDEN applies everywhere."""
+        ok = super().live()
+        hidden = HIDDEN.get()
+        if hidden:
+            ok = ok & ~np.isin(self.ids, np.fromiter(hidden, np.int64, len(hidden)))
+        return ok
 
 
 def load_concepts(path: str) -> dict[str, np.ndarray]:

@@ -19,6 +19,8 @@ Safety model
 """
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import functools
 import hashlib
 import hmac
@@ -96,6 +98,14 @@ class _Ctx:
         self.detector = cleanup.Detector(cleanup.connect(path), searcher, f"{index_dir}/cleanup_prompts__{MODEL}.npz")
         self._explainer = None
 
+    def close(self):
+        """Close this context's own sqlite connections (the shared Searcher is left alone)."""
+        for conn in (self.db, self.r.conn, self.detector.db):
+            try:
+                conn.close()
+            except Exception:
+                pass
+
     @property
     def explainer(self):
         if self._explainer is None:
@@ -106,6 +116,10 @@ class _Ctx:
 
 _ctx: _Ctx | None = None
 _init_lock = threading.Lock()
+# Per-request override of the module default (the hosted demo routes each visitor to a private copy of the library).
+# Unset everywhere else, so ctx() is exactly the init() singleton. A ContextVar follows the request into
+# run_in_threadpool / asyncio.to_thread (they copy the context) and never leaks across threads or requests.
+_override: contextvars.ContextVar[_Ctx | None] = contextvars.ContextVar("photosearch_tools_ctx", default=None)
 
 
 def ensure_schema(db: sqlite3.Connection):
@@ -138,8 +152,23 @@ def init(searcher=None, lock=None, index_dir: str = INDEX) -> _Ctx:
         return _ctx
 
 
+def open_ctx(searcher, lock, index_dir: str) -> _Ctx:
+    """A context over index_dir/library.sqlite that is NOT installed as the module default; bind it with using()."""
+    return _Ctx(searcher, lock, index_dir)
+
+
+@contextlib.contextmanager
+def using(c: _Ctx):
+    """Run every tool call inside this block (this thread / task only) against `c` instead of the init() default."""
+    tok = _override.set(c)
+    try:
+        yield c
+    finally:
+        _override.reset(tok)
+
+
 def ctx() -> _Ctx:
-    return _ctx or init()
+    return _override.get() or _ctx or init()
 
 
 # ---------------------------------------------------------------- helpers

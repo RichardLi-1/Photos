@@ -502,6 +502,7 @@ class _Session:
     pending: dict = field(default_factory=dict)
     undos: OrderedDict = field(default_factory=OrderedDict)
     lock: threading.Lock = field(default_factory=threading.Lock)
+    owner: str | None = None   # who may use it (the hosted demo: the visitor's sandbox cookie); None locally
 
 
 def _new_id(prefix: str) -> str:
@@ -528,6 +529,10 @@ class Executor:
     * every mutation records an undo (restore_photos for trash, delete_album / remove_from_album for album changes, ...),
       whose own destructive calls are confirmed automatically because the user asked for the undo;
     * once a plan hits a destructive step, every later step must be destructive too (they are all previewed together).
+
+    `owner` (optional on every public method) binds a session to whoever created it: another owner's session id
+    behaves exactly like an unknown one, so nobody can confirm, cancel or undo someone else's action. The local app
+    passes none (one user); the hosted demo passes the visitor's sandbox id.
     """
 
     def __init__(self, planner: Planner | None = None, call: Callable[..., dict] = tools.call, ttl_s: float = SESSION_TTL_S,
@@ -539,16 +544,18 @@ class Executor:
 
     # ---------------------------------------------------------------- sessions
 
-    def _session(self, sid: str | None, create: bool) -> _Session:
+    def _session(self, sid: str | None, create: bool, owner: str | None = None) -> _Session:
         now = self.clock()
         with self._mu:
             for k in [k for k, s in self._sessions.items() if now - s.touched > self.ttl]:
                 del self._sessions[k]
             s = self._sessions.get(sid) if sid else None
+            if s is not None and s.owner != owner:  # someone else's session: same answer as an unknown id
+                s = None
             if s is None:
                 if not create:
                     raise AgentError(404, "unknown or expired session; send a new message")
-                s = _Session(_new_id("s"), now)
+                s = _Session(_new_id("s"), now, owner=owner)
                 self._sessions[s.id] = s
                 while len(self._sessions) > MAX_SESSIONS:
                     self._sessions.popitem(last=False)
@@ -561,12 +568,12 @@ class Executor:
 
     # ---------------------------------------------------------------- public API
 
-    def message(self, text: Any, session_id: str | None = None) -> dict:
+    def message(self, text: Any, session_id: str | None = None, owner: str | None = None) -> dict:
         if not isinstance(text, str) or not text.strip():
             raise AgentError(400, "text required")
         if len(text) > MAX_TEXT:
             raise AgentError(400, f"text longer than {MAX_TEXT} characters")
-        s = self._session(session_id if isinstance(session_id, str) else None, create=True)
+        s = self._session(session_id if isinstance(session_id, str) else None, create=True, owner=owner)
         with s.lock:
             out = self._message(s, text.strip())
             s.history = (s.history + [{"user": text.strip(), "reply": out["reply"]}])[-20:]
@@ -574,8 +581,8 @@ class Executor:
                 s.last_photo_ids = out["results"]["photo_ids"]
             return out
 
-    def confirm(self, session_id: str, pending_id: str) -> dict:
-        s = self._session(session_id, create=False)
+    def confirm(self, session_id: str, pending_id: str, owner: str | None = None) -> dict:
+        s = self._session(session_id, create=False, owner=owner)
         with s.lock:
             p = self._take_pending(s, pending_id)
             steps = [dict(x) for x in p.steps]
@@ -604,15 +611,15 @@ class Executor:
             s.history.append({"user": "(confirmed)", "reply": resp["reply"]})
             return _clean(resp)
 
-    def cancel(self, session_id: str, pending_id: str) -> dict:
-        s = self._session(session_id, create=False)
+    def cancel(self, session_id: str, pending_id: str, owner: str | None = None) -> dict:
+        s = self._session(session_id, create=False, owner=owner)
         with s.lock:
             p = self._take_pending(s, pending_id, allow_expired=True)
             steps = [dict(x, status="cancelled") if x["status"] == "pending" else dict(x) for x in p.steps]
             return {"session_id": s.id, "reply": "Cancelled. Nothing was changed.", "steps": steps}
 
-    def undo(self, session_id: str, undo_id: str | None = None) -> dict:
-        s = self._session(session_id, create=False)
+    def undo(self, session_id: str, undo_id: str | None = None, owner: str | None = None) -> dict:
+        s = self._session(session_id, create=False, owner=owner)
         with s.lock:
             return self._run_undo(s, undo_id)
 

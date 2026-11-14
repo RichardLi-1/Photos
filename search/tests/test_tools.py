@@ -153,3 +153,33 @@ def test_direct_calls_are_audited(T):
     tok = t.trash_photos([pid], "x")["confirm_token"]
     t.trash_photos([pid], "x", dry_run=False, confirm_token=tok)
     assert any(r["tool"] == "trash_photos" and r["dry_run"] == 0 for r in _audit(idx))
+
+
+def test_using_routes_tool_calls_to_another_library(T, tmp_path):
+    """tools.using(ctx) (the hosted demo's per-visitor sandboxes): only inside the block, only in this context."""
+    import asyncio
+    import threading
+    t, idx, S = T
+    other = tmp_path / "other"
+    other.mkdir()
+    with sqlite3.connect(f"{idx['dir']}/library.sqlite") as a, sqlite3.connect(other / "library.sqlite") as b:
+        a.backup(b)
+    c2 = t.open_ctx(S, None, str(other))
+    pid = idx["ids"]["trip_1"]
+    with t.using(c2):
+        assert t.ctx() is c2
+        tok = t.trash_photos([pid], "x")["confirm_token"]
+        t.create_album("Only there")
+        assert asyncio.run(asyncio.to_thread(lambda: t.ctx() is c2))  # follows the request into a worker thread
+        seen = []
+        th = threading.Thread(target=lambda: seen.append(t.ctx()))
+        th.start(); th.join()
+        assert seen == [t._ctx]                                       # but never leaks into unrelated threads
+    assert t.ctx() is t._ctx
+    with pytest.raises(t.ToolError, match="does not match"):          # its confirm tokens are its own
+        t.trash_photos([pid], "x", dry_run=False, confirm_token=tok)
+    with t.using(c2):
+        assert t.trash_photos([pid], "x", dry_run=False, confirm_token=tok)["trashed"] == 1
+        assert t.list_trash()["total"] == 1 and [a["name"] for a in t.list_albums()["albums"]] == ["Only there"]
+    assert t.list_trash()["total"] == 0 and t.list_albums()["albums"] == []  # the default library is untouched
+    c2.close()

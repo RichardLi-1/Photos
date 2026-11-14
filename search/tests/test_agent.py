@@ -256,6 +256,22 @@ def test_pending_expires(T):
     assert e.value.status == 410 and _trashed(idx) == set()
 
 
+def test_sessions_belong_to_their_owner(T):
+    """The hosted demo passes owner= (the visitor's sandbox cookie): nobody can act on someone else's session."""
+    ex, idx = T
+    s = ex.message("find blue", owner="alice")["session_id"]
+    r = ex.message("delete these", s, owner="alice")
+    for call in (lambda: ex.confirm(s, r["pending"]["id"], owner="bob"), lambda: ex.cancel(s, r["pending"]["id"]),
+                 lambda: ex.undo(s, owner="bob")):
+        with pytest.raises(M.AgentError) as e:
+            call()
+        assert e.value.status == 404
+    assert ex.message("help", s, owner="bob")["session_id"] != s  # bob gets a session of his own
+    assert not _trashed(idx)
+    ex.confirm(s, r["pending"]["id"], owner="alice")
+    assert _trashed(idx)
+
+
 def test_sessions_expire(T):
     ex, _ = T
     now = [0.0]
