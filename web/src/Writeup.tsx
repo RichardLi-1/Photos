@@ -1,6 +1,6 @@
 import katex from "katex";
 import "katex/dist/katex.min.css";
-import { Fragment, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Edges } from "./components/Edges";
 import { TestBadge } from "./components/TestBadge";
 import { parse, safeHref, type Block, type Inline } from "./markdown";
@@ -25,7 +25,6 @@ export default function Writeup({ slug }: { slug: string }) {
   const [failed, setFailed] = useState(false);
   const [at, setAt] = useState(() => (w ? versionIndex(w, new URLSearchParams(location.search).get("len")) : 0));
   const [gen, setGen] = useState(0);  // bumps on every change of length: replays the "writing" animation
-  const [writing, setWriting] = useState(false);
 
   // Every length loads up front (a few small text chunks), so moving the slider is instant and shows reading times.
   useEffect(() => {
@@ -51,10 +50,6 @@ export default function Writeup({ slug }: { slug: string }) {
     const p = new URLSearchParams(location.search);
     p.set("len", w.versions[i].key);
     history.replaceState(history.state, "", `${location.pathname}?${p}${location.hash}`);
-    if (!REDUCED) {
-      setWriting(true);
-      window.setTimeout(() => setWriting(false), STAGGER_CAP_MS + 450);
-    }
   };
 
   const md = texts[at] ?? null;
@@ -67,7 +62,7 @@ export default function Writeup({ slug }: { slug: string }) {
       <TestBadge />
       <article className="writeup mx-auto max-w-170">
         <a href={location.pathname} className="back">← Back to search</a>
-        {w && w.versions.length > 1 && <LengthSlider w={w} at={at} minutes={minutes} writing={writing} onChange={choose} />}
+        {w && w.versions.length > 1 && <LengthSlider w={w} at={at} minutes={minutes} onChange={choose} />}
         {!w ? <p>There’s no writeup called “{slug}”.</p>
           : failed ? <p>This writeup didn’t load. Check your connection and reload the page.</p>
           : (
@@ -85,24 +80,58 @@ export default function Writeup({ slug }: { slug: string }) {
 }
 
 /** The length control: an iOS-style slider with a detent per version, labelled with reading time. */
-function LengthSlider({ w, at, minutes, writing, onChange }: {
-  w: WriteupT; at: number; minutes: (number | null)[]; writing: boolean; onChange: (i: number) => void;
+function LengthSlider({ w, at, minutes, onChange }: {
+  w: WriteupT; at: number; minutes: (number | null)[]; onChange: (i: number) => void;
 }) {
   const n = w.versions.length;
   const label = (i: number) => `${w.versions[i].label}${minutes[i] ? ` · ${minutes[i]} min read` : ""}`;
+  // The knob moves continuously (pos is fractional) and glides to the nearest stop on release, like an iOS slider
+  // with detents; the text only changes once it settles. Keyboard and clicks on the track glide the same way.
+  const [pos, setPos] = useState(at);
+  const [dragging, setDragging] = useState(false);
+  const posRef = useRef(at), anim = useRef(0);
+  const show = (p: number) => { posRef.current = p; setPos(p); };
+  const glide = (to: number) => {
+    cancelAnimationFrame(anim.current);
+    const from = posRef.current, t0 = performance.now(), ms = REDUCED ? 0 : 220;
+    const step = (now: number) => {
+      const k = ms ? Math.min(1, (now - t0) / ms) : 1;
+      show(from + (to - from) * (1 - (1 - k) ** 3));  // ease-out cubic
+      if (k < 1) anim.current = requestAnimationFrame(step);
+    };
+    anim.current = requestAnimationFrame(step);
+  };
+  const settle = (p: number) => {
+    const i = Math.max(0, Math.min(n - 1, Math.round(p)));
+    glide(i);
+    if (i !== at) onChange(i);
+  };
+  useEffect(() => { if (!dragging) glide(at); }, [at]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => cancelAnimationFrame(anim.current), []);
+  const near = Math.max(0, Math.min(n - 1, Math.round(pos)));
   return (
     <div className="length">
       <div className="length-head">
-        <span className="length-value" aria-live="polite">{label(at)}</span>
-        <span className={writing ? "length-writing on" : "length-writing"} aria-hidden={!writing}>Writing…</span>
+        <span className="length-value" aria-live="polite">{label(dragging ? near : at)}</span>
       </div>
       <div className="length-row">
         <span className="length-end">Shorter</span>
-        <div className="length-track" style={{ "--f": at / (n - 1) } as CSSProperties}>
-          <input type="range" min={0} max={n - 1} step={1} value={at} aria-label="Length of the case study"
-            aria-valuetext={label(at)} onChange={(e) => onChange(Number(e.target.value))} />
+        <div className={dragging ? "length-track dragging" : "length-track"} style={{ "--f": pos / (n - 1) } as CSSProperties}>
+          <input type="range" min={0} max={n - 1} step="any" value={pos} aria-label="Length of the case study"
+            aria-valuetext={label(near)}
+            onPointerDown={() => { cancelAnimationFrame(anim.current); setDragging(true); }}
+            onChange={(e) => show(Number(e.target.value))}
+            onPointerUp={() => { setDragging(false); settle(posRef.current); }}
+            onPointerCancel={() => { setDragging(false); settle(posRef.current); }}
+            onKeyDown={(e) => {
+              const to = e.key === "ArrowLeft" || e.key === "ArrowDown" ? at - 1 : e.key === "ArrowRight" || e.key === "ArrowUp" ? at + 1
+                : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : null;
+              if (to === null) return;
+              e.preventDefault();
+              settle(to);
+            }} />
           <div className="length-ticks" aria-hidden>
-            {w.versions.map((v, i) => <i key={v.key} className={i <= at ? "on" : undefined} />)}
+            {w.versions.map((v, i) => <i key={v.key} className={i <= pos + 0.001 ? "on" : undefined} />)}
           </div>
         </div>
         <span className="length-end">Longer</span>

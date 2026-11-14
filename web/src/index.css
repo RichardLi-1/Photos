@@ -170,16 +170,13 @@ body {
 .writeup .length { margin: 0 0 2rem; padding: 14px 18px 12px; border-radius: 18px; background: rgb(127 127 127 / 0.08); }
 .writeup .length-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 6px; font-size: 14px; line-height: 1.3; }
 .writeup .length-value { font-weight: 600; }
-.writeup .length-writing { font-size: 13px; font-weight: 500; opacity: 0; transition: opacity 0.2s; color: transparent; background: linear-gradient(90deg, var(--color-ink-soft) 0%, var(--color-ink) 45%, var(--color-ink-soft) 90%); background-size: 220% 100%; -webkit-background-clip: text; background-clip: text; }
-.writeup .length-writing.on { opacity: 1; animation: writing-shimmer 0.9s linear infinite; }
-@keyframes writing-shimmer { from { background-position: 110% 0; } to { background-position: -110% 0; } }
 .writeup .length-row { display: flex; align-items: center; gap: 12px; }
 .writeup .length-end { font-size: 13px; color: var(--color-ink-soft); }
 .writeup .length-track { position: relative; flex: 1; height: 30px; }
 .writeup .length-track::before,
 .writeup .length-track::after { content: ""; position: absolute; left: 0; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px; pointer-events: none; }
 .writeup .length-track::before { right: 0; background: rgb(127 127 127 / 0.28); }
-.writeup .length-track::after { width: calc(14px + (100% - 28px) * var(--f)); background: var(--color-accent); transition: width 0.28s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.writeup .length-track::after { width: calc(14px + (100% - 28px) * var(--f)); background: var(--color-accent); }  /* the knob glides in JS; no CSS lag behind it */
 .writeup .length-ticks { position: absolute; inset: 0 14px; display: flex; justify-content: space-between; align-items: center; pointer-events: none; }
 .writeup .length-ticks i { width: 5px; height: 5px; border-radius: 50%; background: rgb(127 127 127 / 0.55); }
 .writeup .length-ticks i.on { background: rgb(255 255 255 / 0.9); }
