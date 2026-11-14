@@ -9,11 +9,15 @@
   siglip2_meta.json              logit_scale (exp'd) / logit_bias for calibrated probabilities, sizes, ids
   siglip2_concepts.json/.f16     the explain.py concept vocabulary + fp16 (n,768) text embeddings of
                                  "a photo of {concept}" (for the "why it matched" chips)
+  siglip2_tags.json/.f16         the Photos keyword vocabulary (ml/tag_vocab.json: term, syn, parents), the selection
+                                 settings, per-concept cosine mean/std over the demo library, and fp16 (n,768) text
+                                 embeddings (mean of "a photo of {term|syn}", renormalized); docs/photos-integration.md
 
 usage (repo root; one part per process keeps peak RAM low; each holds 2 units of the shared ML guard):
   ml/.venv/bin/python ml/convert_siglip2.py --part image
   ml/.venv/bin/python ml/convert_siglip2.py --part text
   ml/.venv/bin/python ml/convert_siglip2.py --part concepts
+  ml/.venv/bin/python ml/convert_siglip2.py --part tags       # after ml/tag_vocab.py
 """
 import argparse
 import json
@@ -78,6 +82,40 @@ def export_concepts(model):
     print(f"concepts: {len(CONCEPTS)}")
 
 
+def export_tags(model):
+    import torch
+    from tag_vocab import OUT as VOCAB, SELECT
+    vocab = json.load(open(VOCAB))
+    concepts = vocab["concepts"]
+    _, text_tower = towers(model)
+    # One vector per concept: the mean over its term and synonyms, so "couch" and "sofa" score the same.
+    prompts, owner = [], []
+    for i, c in enumerate(concepts):
+        for w in [c["term"], *c["syn"]]:
+            prompts.append(vocab["prompt"].format(w))
+            owner.append(i)
+    vecs = []
+    for i in range(0, len(prompts), 64):
+        if i % 6400 == 0:
+            guard.check()
+            print(f"  {i}/{len(prompts)} prompts")
+        vecs.append(text_tower(torch.tensor(tokenize(prompts[i:i + 64]))).numpy())
+    P = np.concatenate(vecs)
+    T = np.zeros((len(concepts), DIM), np.float32)
+    np.add.at(T, np.array(owner), P)
+    T /= np.linalg.norm(T, axis=1, keepdims=True)
+    # Reference statistics over a fixed, diverse library: makes cosines comparable across concepts (z-scores) and
+    # independent of the size of the user's library.
+    ref = np.load(os.path.join(ROOT, "search", "data", "index-demo", "vectors__siglip2-b16-384.npz"))["X"].astype(np.float32)
+    S = ref @ T.T
+    T.astype("<f2").tofile(os.path.join(OUT, "siglip2_tags.f16"))
+    json.dump({"version": vocab["version"], "dim": DIM, "prompt": vocab["prompt"], "select": SELECT, "reference": len(ref),
+               "concepts": [{**c, "mean": round(float(m), 5), "std": round(float(s), 5)}
+                            for c, m, s in zip(concepts, S.mean(0), S.std(0))]},
+              open(os.path.join(OUT, "siglip2_tags.json"), "w"), indent=0, ensure_ascii=False)
+    print(f"tags: {len(concepts)} concepts from {len(prompts)} prompts; reference {len(ref)} photos")
+
+
 def write_meta(model):
     meta = {"model": "ViT-B-16-SigLIP2-384/webli", "image_size": IMAGE_SIZE, "context_length": CONTEXT_LENGTH,
             "dim": DIM, "resize": "squash, bicubic", "normalize": "x/127.5 - 1 (in-model)", **calibration(model)}
@@ -87,14 +125,14 @@ def write_meta(model):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--part", choices=["image", "text", "concepts"], required=True)
+    p.add_argument("--part", choices=["image", "text", "concepts", "tags"], required=True)
     a = p.parse_args()
     guard.acquire(2)
     os.makedirs(OUT, exist_ok=True)
     model, _ = load_model()
     guard.check()
     write_meta(model)
-    {"image": convert_image, "text": convert_text, "concepts": export_concepts}[a.part](model)
+    {"image": convert_image, "text": convert_text, "concepts": export_concepts, "tags": export_tags}[a.part](model)
 
 
 if __name__ == "__main__":
