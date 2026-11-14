@@ -37,13 +37,13 @@ We didn't pick these models on vibes. Every claim below comes from benchmarks in
 
 The heart is [`search/`](search): the Python engine (`photosearch/`), the local server that the [`web/`](web) demo talks to, the agent tools and mock agent, model training in `train/`, and 288 tests that run in about ten seconds without loading a model (`make test`). [`ios/`](ios) and [`android/`](android) are the same idea on a phone: SigLIP2 converted to Core ML and ONNX ([`ml/`](ml)), indexing in the background, and no network at all. [`desktop/`](desktop) is a Mac app you can [download](desktop/README.md) and try without an app store: the same Swift core, sandboxed without network permission. [`backend/`](backend) is the original API stub, kept for history.
 
-The longer story lives in [`docs/`](docs): [architecture](docs/architecture.md), [privacy](docs/privacy.md), [development](docs/development.md), [models](docs/ml.md), [iOS](docs/ios.md), and [data & licenses](docs/data-and-licenses.md).
+The longer story lives in [`docs/`](docs): [architecture](docs/architecture.md), [privacy](docs/privacy.md), [development](docs/development.md), [models](docs/ml.md), [iOS](docs/ios.md), and [data & licenses](docs/data-and-licenses.md). The [Apple Photos case study](docs/photos-integration-case-study.md) is also readable in the web app (the "Read more" link above the search bar).
 
 ### What isn't done yet
 
 We'd rather tell you than have you find out:
-- **The phone apps** build and their unit tests pass, but neither has run end to end on a simulator or device yet.
-- **The glass:** real refraction renders in Chrome and Edge; Safari gets frosted glass. Native Liquid Glass on iOS needs Xcode 26, and the swap is one modifier.
+- **The phone apps** now match the Mac app (Same Place, keywords, commands with preview and Confirm, Clean Up, multi-select) and target iOS 26/27 and Android 17. The iOS code type-checks; the Android update hasn't been compiled yet, and neither app has run end to end on a simulator or device.
+- **The glass:** real refraction renders in Chrome and Edge; Safari gets frosted glass. Native Liquid Glass on iOS is written and switches on when the app is built with Xcode 26 or later.
 - **Ask** needs a Mac with MLX, so a hosted demo would ship search, Same place and the agent without it.
 - **The agent's brain is a mock:** rules, not a model. The safety layer around it is real. Plug your own planner in through [`agent_stub.py`](search/agent_stub.py) and it inherits preview, confirm and undo.
 - **The demo photos** (Unsplash Lite, Places365, COCO, Hotels-50K) are fine for running locally, **not** for publishing. See [data & licenses](docs/data-and-licenses.md) before you host anything.

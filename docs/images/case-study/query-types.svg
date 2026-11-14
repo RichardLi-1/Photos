@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 396" width="560" height="396" role="img" aria-labelledby="t d">
+<title id="t">Search accuracy by query type, before and after the query parser</title>
+<desc id="d">hit@1 before → after: time 0% → 100%, caption 50% → 67%, text in photo 93% → 100%, object/scene 73% → 73%, place 100% → 100%, place + object 83% → 67%, same room 0% → 0%, all 91 queries 59% → 74%.</desc>
+<style>
+  text { font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Helvetica, Arial, sans-serif; }
+  .bg { fill: #fcfcfb; }
+  .grid { stroke: #e6e5e1; stroke-width: 1; }
+  .ref { stroke: #8a8984; stroke-width: 1; }
+  .tick { fill: #6b6a66; font-size: 13px; }
+  .axis { fill: #52514e; font-size: 14px; }
+  .label { fill: #0b0b0b; font-size: 15px; font-weight: 600; }
+  .note { fill: #52514e; font-size: 13px; }
+  .s1 { stroke: #2a78d6; fill: #2a78d6; }
+  .s2 { stroke: #eb6834; fill: #eb6834; }
+  .s0 { stroke: #a3a29d; fill: #a3a29d; }
+  .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .ring { stroke: #fcfcfb; stroke-width: 2; }
+  @media (prefers-color-scheme: dark) {
+    .bg { fill: #1a1a19; }
+    .grid { stroke: #31312f; }
+    .ref { stroke: #8f8e88; }
+    .tick { fill: #a8a79f; }
+    .axis, .note { fill: #c3c2b7; }
+    .label { fill: #f0efec; }
+    .s1 { stroke: #3987e5; fill: #3987e5; }
+    .s2 { stroke: #d95926; fill: #d95926; }
+    .s0 { stroke: #6f6e69; fill: #6f6e69; }
+    .ring { stroke: #1a1a19; }
+    .line { fill: none; }
+  }
+</style>
+<rect class="bg" width="560" height="396" rx="14"/>
+<rect class="s0" x="124" y="21" width="12" height="12" rx="3" style="stroke: none"/>
+<text class="axis" x="142.0" y="31.0" text-anchor="start">Plain search</text>
+<rect class="s1" x="250.4" y="21" width="12" height="12" rx="3" style="stroke: none"/>
+<text class="axis" x="268.4" y="31.0" text-anchor="start">With the query parser</text>
+<line class="grid" x1="124.0" x2="124.0" y1="52" y2="356"/>
+<text class="tick" x="124.0" y="374.0" text-anchor="middle">0%</text>
+<line class="grid" x1="217.0" x2="217.0" y1="52" y2="356"/>
+<text class="tick" x="217.0" y="374.0" text-anchor="middle">25%</text>
+<line class="grid" x1="310.0" x2="310.0" y1="52" y2="356"/>
+<text class="tick" x="310.0" y="374.0" text-anchor="middle">50%</text>
+<line class="grid" x1="403.0" x2="403.0" y1="52" y2="356"/>
+<text class="tick" x="403.0" y="374.0" text-anchor="middle">75%</text>
+<line class="grid" x1="496.0" x2="496.0" y1="52" y2="356"/>
+<text class="tick" x="496.0" y="374.0" text-anchor="middle">100%</text>
+<text class="axis" x="114.0" y="75.0" text-anchor="end">time</text>
+<rect class="s0" style="stroke: none" x="124" y="58" width="1.5" height="11"/>
+<path class="s1" style="stroke: none" d="M124,71 H492.0 Q496.0,71 496.0,75 V78 Q496.0,82 492.0,82 H124 Z"/>
+<text class="note" x="132.0" y="68.0" text-anchor="start">0%</text>
+<text class="label" x="502.0" y="81.0" text-anchor="start">100%</text>
+<text class="axis" x="114.0" y="113.0" text-anchor="end">caption</text>
+<path class="s0" style="stroke: none" d="M124,96 H306.0 Q310.0,96 310.0,100 V103 Q310.0,107 306.0,107 H124 Z"/>
+<path class="s1" style="stroke: none" d="M124,109 H368.1 Q372.1,109 372.1,113 V116 Q372.1,120 368.1,120 H124 Z"/>
+<text class="note" x="316.0" y="106.0" text-anchor="start">50%</text>
+<text class="label" x="378.1" y="119.0" text-anchor="start">67%</text>
+<text class="axis" x="114.0" y="151.0" text-anchor="end">text in photo</text>
+<path class="s0" style="stroke: none" d="M124,134 H467.1 Q471.1,134 471.1,138 V141 Q471.1,145 467.1,145 H124 Z"/>
+<path class="s1" style="stroke: none" d="M124,147 H492.0 Q496.0,147 496.0,151 V154 Q496.0,158 492.0,158 H124 Z"/>
+<text class="note" x="477.1" y="144.0" text-anchor="start">93%</text>
+<text class="label" x="502.0" y="157.0" text-anchor="start">100%</text>
+<text class="axis" x="114.0" y="189.0" text-anchor="end">object / scene</text>
+<path class="s0" style="stroke: none" d="M124,172 H392.7 Q396.7,172 396.7,176 V179 Q396.7,183 392.7,183 H124 Z"/>
+<path class="s1" style="stroke: none" d="M124,185 H392.7 Q396.7,185 396.7,189 V192 Q396.7,196 392.7,196 H124 Z"/>
+<text class="note" x="402.7" y="182.0" text-anchor="start">73%</text>
+<text class="label" x="402.7" y="195.0" text-anchor="start">73%</text>
+<text class="axis" x="114.0" y="227.0" text-anchor="end">place</text>
+<path class="s0" style="stroke: none" d="M124,210 H492.0 Q496.0,210 496.0,214 V217 Q496.0,221 492.0,221 H124 Z"/>
+<path class="s1" style="stroke: none" d="M124,223 H492.0 Q496.0,223 496.0,227 V230 Q496.0,234 492.0,234 H124 Z"/>
+<text class="note" x="502.0" y="220.0" text-anchor="start">100%</text>
+<text class="label" x="502.0" y="233.0" text-anchor="start">100%</text>
+<text class="axis" x="114.0" y="265.0" text-anchor="end">place + object</text>
+<path class="s0" style="stroke: none" d="M124,248 H429.9 Q433.9,248 433.9,252 V255 Q433.9,259 429.9,259 H124 Z"/>
+<path class="s1" style="stroke: none" d="M124,261 H368.1 Q372.1,261 372.1,265 V268 Q372.1,272 368.1,272 H124 Z"/>
+<text class="note" x="439.9" y="258.0" text-anchor="start">83%</text>
+<text class="label" x="378.1" y="271.0" text-anchor="start">67%</text>
+<text class="axis" x="114.0" y="303.0" text-anchor="end">same room</text>
+<rect class="s0" style="stroke: none" x="124" y="286" width="1.5" height="11"/>
+<rect class="s1" style="stroke: none" x="124" y="299" width="1.5" height="11"/>
+<text class="note" x="132.0" y="296.0" text-anchor="start">0%</text>
+<text class="label" x="132.0" y="309.0" text-anchor="start">0%</text>
+<line class="ref" x1="14" x2="544" y1="317" y2="317"/>
+<text class="axis" x="114.0" y="341.0" text-anchor="end">all 91 queries</text>
+<path class="s0" style="stroke: none" d="M124,324 H340.6 Q344.6,324 344.6,328 V331 Q344.6,335 340.6,335 H124 Z"/>
+<path class="s1" style="stroke: none" d="M124,337 H393.8 Q397.8,337 397.8,341 V344 Q397.8,348 393.8,348 H124 Z"/>
+<text class="note" x="350.6" y="334.0" text-anchor="start">59%</text>
+<text class="label" x="403.8" y="347.0" text-anchor="start">74%</text>
+<text class="note" x="124.0" y="390.0" text-anchor="start">Share of queries with the right photo first (hit@1)</text>
+</svg>
