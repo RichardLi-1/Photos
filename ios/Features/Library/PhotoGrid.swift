@@ -2,7 +2,7 @@ import Photos
 import SwiftUI
 
 /// Edge-to-edge square photo grid (the web prototype's "wall"). Thumbnails come from PHCachingImageManager; tapping a
-/// photo opens its match card.
+/// photo opens its match card, or toggles it while selecting. Long-press for Open, More Like This, Same Place, Select.
 struct PhotoGrid: View {
     @Bindable var model: AppModel
     var onOpen: (String) -> Void
@@ -19,12 +19,15 @@ struct PhotoGrid: View {
             LazyVGrid(columns: columns, spacing: 2) {
                 ForEach(0..<model.items.count, id: \.self) { i in
                     let asset = model.items[i]
-                    PhotoCell(asset: asset, isPicked: model.picked == asset.localIdentifier) {
-                        model.picked = asset.localIdentifier
+                    let id = asset.localIdentifier
+                    PhotoCell(asset: asset, isPicked: model.picked == id,
+                              selected: model.isSelecting ? model.selection.contains(id) : nil) {
+                        if model.isSelecting { model.toggleSelection(id) } else { model.picked = id }
                     }
-                    .popover(isPresented: Binding(get: { model.picked == asset.localIdentifier },
-                                                  set: { if !$0, model.picked == asset.localIdentifier { model.picked = nil } })) {
-                        MatchCard(model: model, localID: asset.localIdentifier, onOpen: onOpen)
+                    .contextMenu { if !model.isSelecting { menu(id) } }
+                    .popover(isPresented: Binding(get: { model.picked == id && !model.isSelecting },
+                                                  set: { if !$0, model.picked == id { model.picked = nil } })) {
+                        MatchCard(model: model, localID: id, onOpen: onOpen)
                             .presentationCompactAdaptation(.popover)
                     }
                 }
@@ -33,11 +36,23 @@ struct PhotoGrid: View {
         }
         .scrollDismissesKeyboard(.immediately)
     }
+
+    @ViewBuilder private func menu(_ id: String) -> some View {
+        Button { onOpen(id) } label: { Label("Open", systemImage: "arrow.up.left.and.arrow.down.right") }
+        Button { model.moreLikeThis(id) } label: { Label("More Like This", systemImage: "square.grid.2x2") }
+        if model.placeAvailable {
+            Button { model.samePlace(id) } label: { Label("Same Place", systemImage: "mappin.and.ellipse") }
+        }
+        Button { model.startSelecting(id) } label: { Label("Select", systemImage: "checkmark.circle") }
+        Divider()
+        Button(role: .destructive) { model.delete([id]) } label: { Label("Delete", systemImage: "trash") }
+    }
 }
 
 struct PhotoCell: View {
     let asset: PHAsset
     var isPicked: Bool
+    var selected: Bool? = nil   // nil: not selecting
     var onTap: () -> Void
 
     var body: some View {
@@ -45,13 +60,24 @@ struct PhotoCell: View {
             Color(.secondarySystemBackground)
                 .aspectRatio(1, contentMode: .fit)
                 .overlay { Thumbnail(asset: asset) }
+                .overlay { if selected == true { Color.black.opacity(0.25) } }
+                .overlay(alignment: .bottomTrailing) {
+                    if let selected {
+                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(.white, selected ? Color.accentColor : Color.black.opacity(0.25))
+                            .font(.title2)
+                            .shadow(radius: 2)
+                            .padding(6)
+                    }
+                }
                 .clipped()
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Self.label(for: asset))
-        .accessibilityHint("Shows why this photo matched")
-        .accessibilityAddTraits(.isImage)
+        .accessibilityHint(selected == nil ? "Shows why this photo matched" : "")
+        .accessibilityAddTraits(selected == true ? [.isImage, .isSelected] : .isImage)
     }
 
     static func label(for asset: PHAsset) -> Text {
@@ -98,6 +124,64 @@ struct Thumbnail: View {
                 if (info?[PHImageResultIsDegradedKey] as? Bool) != true { cont.finish() }
             }
             cont.onTermination = { _ in manager.cancelImageRequest(id) }
+        }
+    }
+}
+
+/// Replaces the search capsule while selecting: Add to Album (or a new one), the count, Delete.
+struct SelectionBar: View {
+    let model: AppModel
+    @State private var albums: [LibraryActions.Album] = []
+    @State private var naming = false
+    @State private var newName = ""
+
+    var body: some View {
+        let n = model.selection.count
+        HStack(spacing: 4) {
+            Menu {
+                if LibraryActions.status == .authorized {
+                    Button { newName = ""; naming = true } label: { Label("New Album…", systemImage: "plus") }
+                    if !albums.isEmpty {
+                        Section("Add to Album") {
+                            ForEach(albums) { a in Button(a.name) { model.addSelection(toAlbum: a) } }
+                        }
+                    }
+                } else {
+                    Text("Albums need full access to your photos.")
+                }
+            } label: {
+                Image(systemName: "rectangle.stack.badge.plus")
+                    .font(.title3)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Add to Album")
+            .disabled(n == 0)
+            Spacer()
+            Text(n == 0 ? String(localized: "Select Photos") : n == 1 ? String(localized: "1 Photo Selected") : String(localized: "\(n) Photos Selected"))
+                .font(.headline)
+                .accessibilityAddTraits(.updatesFrequently)
+            Spacer()
+            Button(role: .destructive) { model.delete(Array(model.selection)) } label: {
+                Image(systemName: "trash")
+                    .font(.title3)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Delete")
+            .disabled(n == 0)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .glassBackground(in: Capsule())
+        .onAppear { albums = LibraryActions.albums() }
+        .alert("New Album", isPresented: $naming) {
+            TextField("Name", text: $newName)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { model.saveSelection(asAlbum: newName) }
+                .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
+        } message: {
+            Text("Adds the selected photos to a new album in Photos.")
         }
     }
 }

@@ -35,6 +35,19 @@ struct SettingsView: View {
                     Text("Off by default. When on, the locations of your photos are sent to Apple to find place names, so you can search for “Paris” or “Lisbon”. Nothing else ever leaves this iPhone.")
                 }
                 Section {
+                    LabeledContent("Answers", value: Answerer.isAvailable ? String(localized: "Apple Intelligence, on this device")
+                                                                          : String(localized: "Not available"))
+                    Label("Changes such as albums and deleting always show a preview first and wait for Confirm. Deleted photos stay in Recently Deleted for 30 days.",
+                          systemImage: "checkmark.shield")
+                        .font(.footnote)
+                } header: {
+                    Text("Questions and Commands")
+                } footer: {
+                    Text(Answerer.isAvailable
+                         ? "Questions are answered from what’s in your matching photos (dates, places, text, what they show). Nothing is sent to a server."
+                         : "Answering questions needs Apple Intelligence (iOS 26 or later). Search and commands work without it.")
+                }
+                Section {
                     if model.isLimited {
                         Button("Select More Photos…") { LimitedLibrary.presentPicker() }
                     }

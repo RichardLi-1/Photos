@@ -1,23 +1,42 @@
 import SwiftUI
 
-/// The app's one "Liquid Glass" material. Every floating surface (search capsule, status pills, match card) uses it, so
-/// the look lives in exactly one place.
+/// The app's one glass material. Every floating surface (search capsule, status pills, cards) uses it, so the look
+/// lives in exactly one place.
 ///
-/// Xcode 16 / iOS 18 has no `.glassEffect()`, so this approximates it with a material, a rim highlight and a soft
-/// shadow. When the project moves to Xcode 26 / iOS 26, replace the body with
-/// `content.glassEffect(.regular.interactive(), in: shape)` (behind `if #available(iOS 26, *)`), and drop the manual
-/// highlight/shadow: the system adds refraction, specular rims and adapts to Reduce Transparency itself.
-///
-/// Accessibility: Reduce Transparency → opaque system background; Increase Contrast → solid, stronger border.
+/// - iOS 26+ (built with Xcode 26+): real Liquid Glass, `glassEffect`. The system handles refraction, specular rims,
+///   Reduce Transparency and Increase Contrast itself.
+/// - Earlier: a material with a rim highlight and a soft shadow. Reduce Transparency → opaque system background;
+///   Increase Contrast → solid, stronger border.
 struct GlassBackground<S: InsettableShape>: ViewModifier {
     var shape: S
     var prominent = false  // denser glass for small text (cards), like the web prototype's "regular" variant
+    var interactive = true // reacts to touch (capsule, pills); cards with buttons inside turn it off
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var scheme
 
-    func body(content: Content) -> some View {
+    @ViewBuilder func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            content.glassEffect(glass, in: shape)
+        } else {
+            legacy(content)
+        }
+        #else
+        legacy(content)
+        #endif
+    }
+
+    #if compiler(>=6.2)
+    @available(iOS 26.0, *)
+    private var glass: Glass {
+        let base = Glass.regular
+        return interactive && !prominent ? base.interactive() : base
+    }
+    #endif
+
+    private func legacy(_ content: Content) -> some View {
         content
             .background {
                 if reduceTransparency || contrast == .increased {
@@ -43,7 +62,38 @@ struct GlassBackground<S: InsettableShape>: ViewModifier {
 }
 
 extension View {
-    func glassBackground<S: InsettableShape>(in shape: S, prominent: Bool = false) -> some View {
-        modifier(GlassBackground(shape: shape, prominent: prominent))
+    func glassBackground<S: InsettableShape>(in shape: S, prominent: Bool = false, interactive: Bool = true) -> some View {
+        modifier(GlassBackground(shape: shape, prominent: prominent, interactive: interactive))
+    }
+
+    /// The primary button of a card: Liquid Glass (tinted) on iOS 26+, bordered prominent before.
+    @ViewBuilder func prominentActionStyle(tint: Color = .accentColor) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            self.buttonStyle(.glassProminent).tint(tint)
+        } else {
+            self.buttonStyle(.borderedProminent).tint(tint)
+        }
+        #else
+        self.buttonStyle(.borderedProminent).tint(tint)
+        #endif
+    }
+}
+
+/// Groups nearby glass shapes so they blend and morph together on iOS 26+ (GlassEffectContainer); a plain stack before.
+struct GlassGroup<Content: View>: View {
+    var spacing: CGFloat = 10
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            GlassEffectContainer(spacing: spacing) { content }
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
     }
 }

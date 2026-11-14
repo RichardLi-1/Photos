@@ -45,6 +45,7 @@ actor Indexer {
     private let places = PlaceResolver()
     private var running: Task<Void, Never>?
     private var userPaused = false
+    private let onChange: @Sendable () async -> Void   // photos were added or removed (e.g. the "same place" index rebuilds)
     private var continuations: [UUID: AsyncStream<IndexProgress>.Continuation] = [:]
     private(set) var progress = IndexProgress() {
         didSet { for c in continuations.values { c.yield(progress) } }
@@ -52,9 +53,12 @@ actor Indexer {
 
     static let batchSize = 8
 
-    init(store: LibraryStore, engine: SearchEngine, encoder: SigLIPEncoder) {
-        self.store = store; self.engine = engine; self.encoder = encoder
+    init(store: LibraryStore, engine: SearchEngine, encoder: SigLIPEncoder, onChange: @escaping @Sendable () async -> Void = {}) {
+        self.store = store; self.engine = engine; self.encoder = encoder; self.onChange = onChange
     }
+
+    /// True while a pass runs (Clean Up's stats pass waits for it).
+    var isBusy: Bool { running != nil }
 
     func updates() -> AsyncStream<IndexProgress> {
         let id = UUID()
@@ -101,6 +105,7 @@ actor Indexer {
         do {
             let (_, removed) = try await store.sync(infos)
             try await engine.remove(removed)
+            if !removed.isEmpty { await onChange() }
             try await refreshCounts()
             while !Task.isCancelled {
                 if let reason = await pauseReason() {
@@ -160,6 +165,7 @@ actor Indexer {
         let records = try await store.records(results.filter { $0.embedding != nil }.map(\.id))
         let vectorByID = Dictionary(uniqueKeysWithValues: results.compactMap { r in r.embedding.map { (r.id, $0) } })
         await engine.upsert(records.compactMap { rec in vectorByID[rec.id].map { (rec, $0) } })
+        if !vectorByID.isEmpty { await onChange() }
     }
 
     /// Opt-in only (see PlaceResolver): fills in place names for photos with GPS.

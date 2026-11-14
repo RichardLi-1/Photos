@@ -1,14 +1,19 @@
 import SwiftUI
 
-/// Small card beside a tapped photo: what it has in common with the current search (web/src/components/MatchCard.tsx).
+/// Small card beside a tapped photo: what it has in common with the current search (web/src/components/MatchCard.tsx),
+/// its keywords (tap one to search for it), More Like This, Same Place and Open.
 struct MatchCard: View {
     let model: AppModel
     let localID: String
     var onOpen: (String) -> Void
 
     @State private var explanation: Explanation?
+    @State private var keywords: [String] = []
+    @State private var showAllKeywords = false
     @State private var loaded = false
     @Environment(\.dismiss) private var dismiss
+
+    private static let keywordLimit = 12
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -36,6 +41,7 @@ struct MatchCard: View {
                 if let line = detailLine(e) {
                     Text(line).font(.caption).foregroundStyle(.secondary)
                 }
+                if !keywords.isEmpty { keywordSection }
             } else if loaded {
                 Text("This photo isn’t indexed yet.").font(.subheadline).foregroundStyle(.secondary)
             } else {
@@ -51,6 +57,38 @@ struct MatchCard: View {
         .task(id: localID) {
             explanation = await model.explain(localID)
             loaded = true
+            if model.keywordsAvailable { keywords = await model.keywords(for: localID) }
+        }
+    }
+
+    private var chips: some View {
+        FlowLayout(spacing: 6) {
+            ForEach(showAllKeywords ? keywords : Array(keywords.prefix(Self.keywordLimit)), id: \.self) { k in
+                Button {
+                    dismiss()
+                    model.searchText = k
+                    model.search(k)
+                } label: {
+                    Chip(text: k)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Searches for \(k)")
+            }
+        }
+    }
+
+    /// The photo's keywords as chips; tapping one searches for it.
+    private var keywordSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Keywords").font(.footnote.weight(.semibold)).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+            if showAllKeywords {
+                ScrollView { chips }.frame(maxHeight: 220)
+            } else {
+                chips
+            }
+            if !showAllKeywords && keywords.count > Self.keywordLimit {
+                Button("Show All \(keywords.count)") { showAllKeywords = true }.font(.footnote)
+            }
         }
     }
 
@@ -62,6 +100,15 @@ struct MatchCard: View {
                 .frame(minHeight: 44)
         }
         .disabled(explanation == nil)
+        if model.placeAvailable {
+            Button {
+                model.samePlace(localID)
+            } label: {
+                Label("Same Place", systemImage: "mappin.and.ellipse")
+                    .frame(minHeight: 44)
+            }
+            .disabled(explanation == nil)
+        }
         Button {
             dismiss()
             onOpen(localID)
@@ -75,6 +122,7 @@ struct MatchCard: View {
         if e.overall { return "Overall look" }
         switch (e.mode, model.query) {
         case (.text, .text(let q)?): return "Matches “\(q)”"
+        case (.similar, .samePlace?): return "Same place as that photo"
         case (.similar, _): return "In common with that photo"
         case (.photo, _): return "In common with your photo"
         default: return "In this photo"

@@ -1,8 +1,9 @@
 import PhotosUI
 import SwiftUI
 
-/// Floating glass search capsule at the bottom (web/src/components/SearchBar.tsx): type to search; the camera button
-/// searches by a photo picked from the system picker (out of process, no library permission) or taken with the camera.
+/// Floating glass search capsule at the bottom (web/src/components/SearchBar.tsx): type to search, ask or give a command
+/// (Router decides); the camera button searches by a photo picked from the system picker (out of process, no library
+/// permission) or taken with the camera.
 struct SearchCapsule: View {
     @Bindable var model: AppModel
     @FocusState private var focused: Bool
@@ -38,6 +39,7 @@ struct SearchCapsule: View {
                 .autocorrectionDisabled()
                 .frame(minHeight: 44)
                 .accessibilityLabel("Search photos")
+                .accessibilityHint("Describe a photo, ask a question, or say what to do, like “make an album of these”")
             if !model.searchText.isEmpty || model.query != nil {
                 Button {
                     model.clear()

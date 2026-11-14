@@ -45,7 +45,32 @@ enum SelfTest {
                 emit(["event": "explain", "query": q, "photo": name(top.id), "shared": e.shared, "text_hits": e.textHits])
                 let similar = try await tools.searchPhotos(similarTo: top.id, limit: 3)
                 emit(["event": "similar", "to": name(top.id), "top": similar.map { name($0.id) }])
+                if let place = await services.placeIndex() {
+                    let same = try await place.samePlace(as: id, limit: 3)
+                    emit(["event": "same_place", "to": name(top.id), "top": same.map { name($0.localID) }])
+                }
+                if let tagger = await services.tagger(), let v = await services.engine.vector(for: id) {
+                    emit(["event": "keywords", "photo": name(top.id), "keywords": Array(tagger.keywords(v).prefix(12))])
+                }
             }
+            if let head = try? PlaceHead() { emit(["event": "place_head", "parity": Double(head.parity())]) }
+
+            // Commands are planned only (never executed here): the plan is what a preview card would show.
+            let planner = PlannerFactory.make()
+            for command in ["make an album of beach photos called Summer", "delete these", "find duplicates"] {
+                let plan = await planner.plan(command, context: PlannerContext())
+                emit(["event": "plan", "command": command, "route": "\(Router.route(command))",
+                      "steps": plan.steps.map { "\($0)" }, "reply": plan.reply ?? ""])
+            }
+            emit(["event": "on_device_model", "available": OnDeviceModel.isAvailable])
+
+            // Clean Up: one stats pass, then the groups (read-only).
+            let cleanup = try await services.cleanup()
+            let t2 = clock.now
+            await cleanup.runToCompletion()
+            let groups = try await cleanup.groups()
+            emit(["event": "cleanup", "seconds": (clock.now - t2).seconds, "groups": groups.count,
+                  "kinds": Dictionary(grouping: groups, by: \.kind.rawValue).mapValues(\.count)])
             let schemaNames = PhotoTools.schemas.compactMap { $0["name"] as? String }
             emit(["event": "tools", "names": schemaNames])
         } catch {
