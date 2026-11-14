@@ -481,13 +481,17 @@ def add_to_album(album_id: int, photo_ids: list[int]) -> dict:
     ok = [i for i in ids if i in meta and not meta[i].get("deleted_at")]
     c = ctx()
     with c.wlock, c.db:
+        have = {r[0] for r in c.db.execute(
+            f"SELECT photo_id FROM album_photos WHERE album_id=? AND photo_id IN ({_q(len(ok))})", [a["id"], *ok])} if ok else set()
+        new = [i for i in ok if i not in have]
         cur = c.db.executemany("INSERT OR IGNORE INTO album_photos(album_id, photo_id, added_at) VALUES (?,?,?)",
-                               [(a["id"], i, _now()) for i in ok])
+                               [(a["id"], i, _now()) for i in new])
         added = cur.rowcount
         c.db.execute("UPDATE albums SET updated_at=? WHERE id=?", (_now(), a["id"]))
         _audit_tx(c.db, added, json.dumps({"album": {"id": a["id"], "name": a["name"]}, "photo_ids": ok}))
+    # added_ids: exactly the photos this call put in (an undo takes out only those, not ones that were already there)
     return {"album": {"id": a["id"], "name": a["name"]}, "added": added, "already_in_album": len(ok) - added,
-            "skipped_missing": missing, "skipped_trashed": trashed}
+            "added_ids": new, "skipped_missing": missing, "skipped_trashed": trashed}
 
 
 @_audited
@@ -620,7 +624,13 @@ def purge_files_hook(photos: list[dict]) -> None:
 
 
 @_audited
-def purge_trash(older_than_days: float = 30, dry_run: bool = True, confirm_token: str | None = None) -> dict:
+def purge_trash(older_than_days: float | None = None, dry_run: bool = True, confirm_token: str | None = None,
+                photo_ids: list[int] | None = None) -> dict:
+    """Empty Recently Deleted: everything trashed at least `older_than_days` ago (default 30), or, with `photo_ids`,
+    just those photos ("Delete forever" on a selection; their age doesn't matter unless older_than_days is given)."""
+    pick = _ids(photo_ids, MAX_PURGE) if photo_ids is not None else None
+    if older_than_days is None:
+        older_than_days = 30 if pick is None else 0
     try:
         days = float(older_than_days)
     except (TypeError, ValueError):
@@ -629,15 +639,22 @@ def purge_trash(older_than_days: float = 30, dry_run: bool = True, confirm_token
         raise ToolError("older_than_days must be >= 0")
     cutoff = _now() - days * 86400
     R = ctx().r
-    total = R.one("SELECT count(*) FROM photos WHERE deleted_at IS NOT NULL AND purged_at IS NULL AND deleted_at <= ?",
-                  (cutoff,))[0]
-    ids = [r[0] for r in R.all("""SELECT id FROM photos WHERE deleted_at IS NOT NULL AND purged_at IS NULL
-                                  AND deleted_at <= ? ORDER BY id LIMIT ?""", (cutoff, MAX_PURGE))]
+    if pick is None:
+        total = R.one("SELECT count(*) FROM photos WHERE deleted_at IS NOT NULL AND purged_at IS NULL AND deleted_at <= ?",
+                      (cutoff,))[0]
+        ids = [r[0] for r in R.all("""SELECT id FROM photos WHERE deleted_at IS NOT NULL AND purged_at IS NULL
+                                      AND deleted_at <= ? ORDER BY id LIMIT ?""", (cutoff, MAX_PURGE))]
+    else:
+        ids = [r[0] for r in R.all(f"""SELECT id FROM photos WHERE deleted_at IS NOT NULL AND purged_at IS NULL
+                                       AND deleted_at <= ? AND id IN ({_q(len(pick))}) ORDER BY id""", (cutoff, *pick))]
+        total = len(ids)
     plan = {"photo_ids": ids, "older_than_days": days}
     out = {"would_purge" if dry_run else "purged": len(ids), "photo_ids": ids, "eligible_total": total,
            "remaining_after_this_call": total - len(ids),
            "note": "marks photos purged in the database only (no longer restorable through tools); "
                    "files on disk are NOT deleted or moved"}
+    if pick is not None:
+        out["not_in_trash"] = [i for i in pick if i not in set(ids)]
     if dry_run:
         return {**out, "dry_run": True, "confirm_token": _token("purge_trash", plan) if ids else None}
     if not ids:
@@ -760,9 +777,13 @@ TOOLS = [
                            "include_purged": {"type": "boolean", "default": False}})},
     {"name": "purge_trash", "fn": purge_trash,
      "description": f"Permanently empty Recently Deleted for photos trashed at least older_than_days ago (max {MAX_PURGE} "
-                    "per call). After purge they can no longer be restored through these tools. Two steps like "
-                    "trash_photos: dry_run=true (default) first, user OK, then dry_run=false with the confirm_token.",
-     "input_schema": _obj({"older_than_days": {"type": "number", "minimum": 0, "default": 30},
+                    "per call), or only the given photo_ids. After purge they can no longer be restored through these "
+                    "tools. Two steps like trash_photos: dry_run=true (default) first, user OK, then dry_run=false with "
+                    "the confirm_token.",
+     "input_schema": _obj({"older_than_days": {"type": "number", "minimum": 0,
+                                               "description": "default 30; 0 (any age) when photo_ids is given"},
+                           "photo_ids": {**IDS, "maxItems": MAX_PURGE,
+                                         "description": "only these photos in Recently Deleted (default: all of it)"},
                            "dry_run": {**DRY, "default": True}, "confirm_token": TOKEN})},
     {"name": "find_cleanup_candidates", "fn": find_cleanup_candidates,
      "description": "Suggest photos the user probably doesn't need, each with reasons and a confidence (0-1). Kinds: "

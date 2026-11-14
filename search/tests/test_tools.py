@@ -93,6 +93,30 @@ def test_purge_marks_only(T, monkeypatch):
         t.purge_trash(older_than_days=-1)
 
 
+def test_purge_only_the_given_photos(T):
+    """'Delete forever' on a selection: only those photos, whatever their age, with the same dry run -> token rail."""
+    t, idx, _ = T
+    a, b, c = idx["ids"]["trip_1"], idx["ids"]["trip_2"], idx["ids"]["home_1"]
+    for pid in (a, b):
+        t.trash_photos([pid], "x", dry_run=False, confirm_token=t.trash_photos([pid], "x")["confirm_token"])
+    assert t.purge_trash()["would_purge"] == 0                       # the default still means "older than 30 days"
+    p = t.purge_trash(photo_ids=[a, c])                               # c isn't in the trash
+    assert p["dry_run"] is True and p["photo_ids"] == [a] and p["not_in_trash"] == [c] and p["confirm_token"]
+    with pytest.raises(t.ToolError, match="does not match"):
+        t.purge_trash(photo_ids=[a, b], dry_run=False, confirm_token=p["confirm_token"])  # a different selection
+    out = t.purge_trash(photo_ids=[a, c], dry_run=False, confirm_token=p["confirm_token"])
+    assert out["purged"] == 1 and t.restore_photos([a])["restored"] == 0 and t.restore_photos([b])["restored"] == 1
+    assert t.call("purge_trash", {"photo_ids": []})["ok"] is False
+
+
+def test_add_to_album_reports_only_newly_added(T):
+    t, idx, _ = T
+    a, b = idx["ids"]["trip_1"], idx["ids"]["trip_2"]
+    aid = t.create_album("Trip", [a])["album"]["id"]
+    out = t.add_to_album(aid, [a, b])
+    assert out["added"] == 1 and out["already_in_album"] == 1 and out["added_ids"] == [b]
+
+
 def test_caps_and_validation(T):
     t, _, _ = T
     with pytest.raises(t.ToolError, match="cap"):

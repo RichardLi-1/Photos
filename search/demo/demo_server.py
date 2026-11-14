@@ -6,9 +6,10 @@ Same API shapes as search/server.py, so the unmodified web/dist works. What diff
   * Ask (/api/ask) needs a local VLM on a Mac (MLX): it answers with plain search results and says so.
   * Search by uploaded photo (/api/search_image) is off: no image tower ships (smaller, cheaper) and the demo never
     receives visitors' photos. "More like this" / "Same place" on demo photos work (precomputed vectors).
-  * The agent's changes go to a private sandbox per visitor, never to the library everyone shares. On a visitor's
+  * The agent's changes, and the web app's direct ones (drag and drop, the photo menu: POST /api/albums..., /api/trash...),
+    go to a private sandbox per visitor, never to the library everyone shares. On a visitor's
     first change (album, trash, restore, purge) the server copies the library's sqlite file for them, keyed by a
-    random HttpOnly cookie (demo_sbx: sandbox only, never logged or sent anywhere; issued by the agent routes). Their
+    random HttpOnly cookie (demo_sbx: sandbox only, never logged or sent anywhere; issued by those write routes). Their
     albums and trash, and the photos their search / browse / similar hide, are theirs alone. A sandbox and its files
     are deleted after 30 min idle, or sooner when too many exist (least recently used first). Cleanup suggestions stay
     off (they need on-device image stats). Agent sessions live in memory only (30 min) and belong to the cookie.
@@ -148,6 +149,8 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';
 TRACK_PER_MIN, MAX_TRACK_BODY = 10, 8 * 1024  # /api/track: on top of the api bucket, so one IP can't flood Discord
 COOKIE = "demo_sbx"                      # names the visitor's sandbox; holds nothing else
 _VID = re.compile(r"[A-Za-z0-9_-]{22}")  # secrets.token_urlsafe(16): 128 random bits
+# the web app's direct album / trash changes (drag and drop, the photo menu): POSTs that write the visitor's sandbox
+_WRITE_ROUTES = re.compile(r"/api/(?:albums(?:/\d+/(?:add|remove|delete))?|trash(?:/restore|/purge)?)")
 
 
 def host_name(host: str) -> str:
@@ -229,11 +232,12 @@ async def public_demo_guard(request: Request, call_next):
     if kind and not _buckets.hit((ip, kind), RATE[kind]):
         return JSONResponse({"detail": "too many requests; try again in a minute"}, status_code=429,
                             headers={"Retry-After": "60"})
-    # the visitor's sandbox key. Only the agent can change anything, so only its routes hand out a cookie
+    # the visitor's sandbox key. Only the agent and the album / trash write routes change anything, so only they hand
+    # out a cookie (reads never do)
     vid = request.cookies.get(COOKIE)
     vid = vid if vid and _VID.fullmatch(vid) else None
     minted = None
-    if vid is None and request.method == "POST" and path.startswith("/api/agent/"):
+    if vid is None and request.method == "POST" and (path.startswith("/api/agent/") or _WRITE_ROUTES.fullmatch(path)):
         vid = minted = secrets.token_urlsafe(16)
     request.state.visitor = vid
     r = await call_next(request)
@@ -721,6 +725,70 @@ def trash(request: Request, limit: int = 60, offset: int = 0):
     if not out.get("ok"):
         raise HTTPException(400, out.get("error", "error"))
     return out
+
+
+# Direct album / trash changes from the web app (drag and drop, the photo menu), in api_tools.py's shapes. Same rails as
+# the agent: demo_call runs them in the visitor's own sandbox (made on their first change; the size cap and the per-IP
+# limit apply) and never against the shared library; destructive tools keep their dry run -> confirm_token steps, which
+# the web app performs. The cookie middleware hands out demo_sbx on these POSTs, as on the agent's.
+def _pick(b: dict, *keys) -> dict:
+    return {k: b[k] for k in keys if k in b}
+
+
+async def _write_tool(request: Request, name: str, args: dict) -> dict:
+    who = (visitor(request), client_ip(request))
+
+    def go():
+        tok = _VISITOR.set(who)  # set inside the worker thread: demo_call reads it there
+        try:
+            return demo_call(name, args, actor="ui")
+        finally:
+            _VISITOR.reset(tok)
+    out = await run_in_threadpool(go)
+    if not out.get("ok"):  # no visitor id (no cookie) lands here too: SANDBOX_DOWN, nothing written anywhere
+        err = str(out.get("error") or "error")
+        code = (503 if err == SANDBOX_DOWN else 507 if err == SANDBOX_FULL else 403 if "turned off in the public demo" in err
+                else 404 if re.search(r"\bno album\b|not found", err) else 409 if "already" in err and "named" in err else 400)
+        raise HTTPException(code, err)
+    return out
+
+
+@app.post("/api/albums")
+async def album_create(request: Request):
+    return await _write_tool(request, "create_album", _pick(await _json_body(request), "name", "photo_ids"))
+
+
+@app.post("/api/albums/{album_id}/add")
+async def album_add(album_id: int, request: Request):
+    return await _write_tool(request, "add_to_album", {"album_id": album_id, **_pick(await _json_body(request), "photo_ids")})
+
+
+@app.post("/api/albums/{album_id}/remove")
+async def album_remove(album_id: int, request: Request):
+    b = await _json_body(request)
+    return await _write_tool(request, "remove_from_album", {"album_id": album_id, **_pick(b, "photo_ids", "dry_run", "confirm_token")})
+
+
+@app.post("/api/albums/{album_id}/delete")
+async def album_delete(album_id: int, request: Request):
+    return await _write_tool(request, "delete_album", {"album_id": album_id, **_pick(await _json_body(request), "dry_run", "confirm_token")})
+
+
+@app.post("/api/trash")
+async def trash_move(request: Request):
+    b = await _json_body(request)
+    return await _write_tool(request, "trash_photos", _pick(b, "photo_ids", "reason", "dry_run", "confirm_token"))
+
+
+@app.post("/api/trash/restore")
+async def trash_restore(request: Request):
+    return await _write_tool(request, "restore_photos", _pick(await _json_body(request), "photo_ids"))
+
+
+@app.post("/api/trash/purge")
+async def trash_purge(request: Request):
+    b = await _json_body(request)
+    return await _write_tool(request, "purge_trash", _pick(b, "older_than_days", "photo_ids", "dry_run", "confirm_token"))
 
 
 # ---------------------------------------------------------------- photos + credits

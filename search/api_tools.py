@@ -10,7 +10,7 @@ server's middleware enforces the Host allow-list, same-origin checks and a body 
   POST /api/albums/{id}/add {photo_ids}       POST /api/albums/{id}/remove {photo_ids, dry_run?, confirm_token?}
   POST /api/albums/{id}/delete {dry_run?, confirm_token?}
   GET  /api/trash                    POST /api/trash {photo_ids, reason, dry_run?, confirm_token?}
-  POST /api/trash/restore {photo_ids}         POST /api/trash/purge {older_than_days?, dry_run?, confirm_token?}
+  POST /api/trash/restore {photo_ids}         POST /api/trash/purge {older_than_days?, photo_ids?, dry_run?, confirm_token?}
   GET  /api/cleanup?kind=&limit=&offset=&min_confidence=
   GET  /api/photos/{id}/details      explain_photo
   GET  /api/audit?limit=
@@ -166,7 +166,7 @@ async def trash_restore(request: Request):
 @router.post("/api/trash/purge")
 async def trash_purge(request: Request):
     b = await _body(request)
-    return _run("purge_trash", _pick(b, "older_than_days", "dry_run", "confirm_token"), request)
+    return _run("purge_trash", _pick(b, "older_than_days", "photo_ids", "dry_run", "confirm_token"), request)
 
 
 # ---------------------------------------------------------------- cleanup & details

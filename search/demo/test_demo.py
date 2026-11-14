@@ -501,3 +501,153 @@ def test_concurrent_requests_keep_each_visitors_view(demo):
     with ThreadPoolExecutor(8) as pool:
         got = list(pool.map(lambda j: ids_of(j[0].get("/api/search?q=kyoto")), jobs))
     assert got == [want for _, want in jobs]
+
+
+# ---------------------------------------------------------------- direct album / trash routes (drag and drop, photo menu)
+def post(c, path, body, code=200):
+    r = c.post(path, json=body)
+    assert r.status_code == code, (path, r.status_code, r.text)
+    return r.json()
+
+
+def confirmed(c, path, body):
+    """What the web app does for a destructive tool: the dry run, then the identical call with its confirm_token."""
+    dry = post(c, path, {**body, "dry_run": True})
+    assert dry["dry_run"] is True and dry["confirm_token"], dry
+    return post(c, path, {**body, "dry_run": False, "confirm_token": dry["confirm_token"]})
+
+
+def shared_library(ds):
+    """(albums, audit rows, trashed photos) in the library everyone shares: always (0, 0, 0)."""
+    db = sqlite3.connect(os.path.join(ds.STATE, "library.sqlite"))
+    try:
+        return db.execute("SELECT (SELECT count(*) FROM albums), (SELECT count(*) FROM audit_log), "
+                          "(SELECT count(*) FROM photos WHERE deleted_at IS NOT NULL)").fetchone()
+    finally:
+        db.close()
+
+
+WRITE_PATHS = ("/api/albums", "/api/albums/1/add", "/api/albums/1/remove", "/api/albums/1/delete", "/api/trash",
+               "/api/trash/restore", "/api/trash/purge")
+
+
+def test_write_routes_issue_the_sandbox_cookie(demo):
+    ds, _ = demo
+    c = visitor(demo, 60)
+    r = c.post("/api/albums", json={"name": "Mine", "photo_ids": [1]})
+    assert r.status_code == 200 and r.json()["album"]["name"] == "Mine", r.text
+    sc = r.headers["set-cookie"].lower()
+    assert sc.startswith("demo_sbx=") and "httponly" in sc and "path=/" in sc and "samesite=lax" in sc
+    assert r.headers["cache-control"] == "no-store"
+    box = ds.SANDBOXES.boxes[c.cookies["demo_sbx"]]
+    assert box.ip == "198.51.100.60" and names(c) == ["Mine"]  # made for this client's IP (the per-IP limit applies)
+    assert "set-cookie" not in c.post("/api/trash/restore", json={"photo_ids": [1]}).headers  # issued once
+    for path in WRITE_PATHS:  # every write route hands one out, even when the request itself is refused
+        assert visitor(demo, 61).post(path, json={}).headers["set-cookie"].startswith("demo_sbx="), path
+    fresh = visitor(demo, 61)
+    for r in (fresh.get("/api/albums"), fresh.get("/api/trash"), fresh.post("/api/albums/x/add", json={}),
+              fresh.post("/api/ask", json={"question": "kyoto"})):
+        assert "set-cookie" not in r.headers, r.request.url  # reads and other routes never do
+    https = visitor(demo, 62).post("/api/albums", json={"name": "S"}, headers={"x-forwarded-proto": "https"})
+    assert "secure" in https.headers["set-cookie"].lower()
+
+
+def test_write_routes_keep_visitors_apart(demo):
+    ds, _ = demo
+    a, b, nobody = visitor(demo, 63), visitor(demo, 64), visitor(demo, 65)
+    made = post(a, "/api/albums", {"name": "Kyoto", "photo_ids": sorted(KYOTO)})
+    aid = made["album"]["id"]
+    assert made["added"] == 2 and names(a) == ["Kyoto"] and names(b) == [] and names(nobody) == []
+    out = post(a, f"/api/albums/{aid}/add", {"photo_ids": [2, 3]})
+    assert out["added"] == 1 and out["added_ids"] == [3]  # the undo takes out only 3
+    assert post(a, "/api/albums", {"name": "kyoto"}, 409)["detail"].startswith("an album named")
+
+    # b can't reach a's album, and a's confirm token means nothing in b's sandbox
+    assert b.post(f"/api/albums/{aid}/add", json={"photo_ids": [4]}).status_code == 404
+    dry = post(a, f"/api/albums/{aid}/remove", {"photo_ids": [3], "dry_run": True})
+    assert b.post(f"/api/albums/{aid}/remove", json={"photo_ids": [3], "dry_run": False,
+                                                    "confirm_token": dry["confirm_token"]}).status_code == 404
+    assert b.post("/api/trash", json={"photo_ids": [1], "reason": "x", "dry_run": False,
+                                      "confirm_token": dry["confirm_token"]}).status_code == 400
+    assert a.get(f"/api/albums/{aid}").json()["album"]["count"] == 3 and b.get("/api/trash").json()["total"] == 0
+
+    out = post(a, f"/api/albums/{aid}/remove", {"photo_ids": [3], "dry_run": False, "confirm_token": dry["confirm_token"]})
+    assert out["removed"] == 1 and a.get(f"/api/albums/{aid}").json()["album"]["count"] == 2
+    assert post(a, f"/api/albums/{aid}/remove", {"photo_ids": [3], "dry_run": False})["removed"] == 0  # already out
+    assert "confirm_token" in post(a, f"/api/albums/{aid}/remove", {"photo_ids": [2], "dry_run": False}, 400)["detail"]
+    assert confirmed(a, f"/api/albums/{aid}/delete", {})["deleted"] is True and names(a) == []
+    assert shared_library(ds) == (0, 0, 0)  # the shared library never saw any of it
+
+
+def test_trash_through_the_routes_hides_photos_from_that_visitor_only(demo):
+    a, b = visitor(demo, 66), visitor(demo, 67)
+    body = {"photo_ids": sorted(KYOTO), "reason": "Moved by you"}
+    dry = post(a, "/api/trash", {**body, "dry_run": True})
+    assert dry["would_trash"] == 2 and a.get("/api/trash").json()["total"] == 0  # a dry run changes nothing
+    assert "confirm_token" in post(a, "/api/trash", {**body, "dry_run": False}, 400)["detail"]  # no token: refused
+    out = post(a, "/api/trash", {**body, "dry_run": False, "confirm_token": dry["confirm_token"]})
+    assert out["trashed"] == 2
+
+    for c, gone in ((a, KYOTO), (b, set())):
+        assert ids_of(c.get("/api/search?q=kyoto")) == KYOTO - gone
+        assert ids_of(c.get("/api/search?q=a+red+bicycle")) == set(range(1, 7)) - gone
+        assert ids_of(c.get("/api/similar/3")) == set(range(1, 7)) - gone - {3}
+        br = c.get("/api/browse").json()
+        assert set(br["ids"]) == set(range(1, 7)) - gone and br["total"] == 6 - len(gone)
+    t = a.get("/api/trash").json()
+    assert t["total"] == 2 and {p["id"] for p in t["photos"]} == KYOTO and t["photos"][0]["reason"] == "Moved by you"
+    assert b.get("/api/trash").json()["total"] == 0
+
+    assert post(a, "/api/trash/restore", {"photo_ids": sorted(KYOTO)})["restored"] == 2  # the toast's undo
+    assert ids_of(a.get("/api/search?q=kyoto")) == KYOTO and a.get("/api/browse").json()["total"] == 6
+
+    # Delete forever: dry run -> token, only the given photo, and it stays gone (for a only)
+    confirmed(a, "/api/trash", {"photo_ids": [1, 2], "reason": "Moved by you"})
+    out = confirmed(a, "/api/trash/purge", {"photo_ids": [1]})
+    assert out["purged"] == 1 and out["photo_ids"] == [1]
+    assert post(a, "/api/trash/restore", {"photo_ids": [1, 2]})["restored"] == 1  # 1 can't come back
+    assert ids_of(a.get("/api/search?q=kyoto")) == {2} and ids_of(b.get("/api/search?q=kyoto")) == KYOTO
+
+
+def test_a_visitor_without_a_cookie_cant_write(demo, monkeypatch):
+    import re
+    ds, _ = demo
+    boxes = set(ds.SANDBOXES.boxes)
+    # the routes themselves never write without a visitor id: with no cookie issued, every write is refused
+    monkeypatch.setattr(ds, "_WRITE_ROUTES", re.compile(r"(?!)"))
+    c = visitor(demo, 68)
+    for path, body in (("/api/albums", {"name": "Nope"}), ("/api/albums/1/add", {"photo_ids": [1]}),
+                       ("/api/trash", {"photo_ids": [1], "reason": "x"}), ("/api/trash/restore", {"photo_ids": [1]}),
+                       ("/api/trash/purge", {"photo_ids": [1]})):
+        r = c.post(path, json=body)
+        assert r.status_code == 503 and "set-cookie" not in r.headers, (path, r.text)
+    assert set(ds.SANDBOXES.boxes) == boxes and not c.cookies
+    monkeypatch.undo()
+
+    # a cross-site POST is refused before anything runs
+    r = visitor(demo, 69).post("/api/albums", json={"name": "x"}, headers={"sec-fetch-site": "cross-site"})
+    assert r.status_code == 403 and "set-cookie" not in r.headers
+    # without its cookie, nobody reaches a visitor's sandbox: a cookie-less request starts a fresh, empty one
+    a = visitor(demo, 70)
+    post(a, "/api/albums", {"name": "Theirs"})
+    confirmed(a, "/api/trash", {"photo_ids": [5], "reason": "x"})
+    other = visitor(demo, 70)  # same IP, no cookie
+    assert names(other) == [] and other.get("/api/trash").json()["total"] == 0
+    post(other, "/api/trash/restore", {"photo_ids": [5]})
+    assert other.cookies["demo_sbx"] != a.cookies["demo_sbx"]
+    assert names(a) == ["Theirs"] and a.get("/api/trash").json()["total"] == 1
+    assert shared_library(ds) == (0, 0, 0)
+
+
+def test_write_routes_keep_the_size_cap_and_rate_limit(demo, monkeypatch):
+    ds, _ = demo
+    c = visitor(demo, 71)
+    post(c, "/api/albums", {"name": "First"})
+    monkeypatch.setattr(ds, "SANDBOX_MAX_BYTES", 1024)
+    assert "is full" in post(c, "/api/albums", {"name": "Second"}, 507)["detail"]
+    assert names(c) == ["First"]  # reads still work
+    monkeypatch.undo()
+    monkeypatch.setitem(ds.RATE, "api", 2)
+    d = visitor(demo, 72)
+    codes = [d.post("/api/albums", json={"name": f"N{i}"}).status_code for i in range(3)]
+    assert codes == [200, 200, 429]
