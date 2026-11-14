@@ -47,7 +47,7 @@ export function SearchBar({ text, onText, placeholder, status, image, onSearch, 
         <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-x-1.5 gap-y-1 rounded-full bg-black/45 px-3 py-1 text-xs text-white backdrop-blur-md">{status}</div>
       )}
       {children}
-      <Glass className="pointer-events-auto flex w-full max-w-[720px] items-center gap-3 px-6 py-3 sm:px-8 sm:py-4">
+      <Glass data-search-pill className="pointer-events-auto flex w-full max-w-[720px] items-center gap-3 px-6 py-3 sm:px-8 sm:py-4">
         {preview && (
           <img src={preview} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover ring-1 ring-white/70" />
         )}

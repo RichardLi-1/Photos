@@ -153,7 +153,40 @@ export const api = {
     fetch(`/api/albums/${id}?limit=${PAGE_MAX}${offset ? `&offset=${offset}` : ""}`).then(json<AlbumPage>).then((r) => ({ ...r, photos: list(r.photos) })),
   trash: (offset = 0, limit = PAGE_MAX) =>
     fetch(`/api/trash?limit=${limit}${offset ? `&offset=${offset}` : ""}`).then(json<TrashPage>).then((r) => ({ total: r.total ?? 0, photos: list(r.photos) })),
+
+  // Direct changes (drag and drop, the photo menu): search/api_tools.py locally, the visitor's sandbox on the demo.
+  // Destructive tools take two calls, the dry run and then the same call with its confirm_token (`confirmed`).
+  albumCreate: (name: string, photo_ids?: number[]) =>
+    post<CreateResult>("/api/albums", photo_ids?.length ? { name, photo_ids } : { name }),
+  albumAdd: (id: number, photo_ids: number[]) => post<AddResult>(`/api/albums/${id}/add`, { photo_ids }),
+  albumRemove: (id: number, photo_ids: number[]) => confirmed<RemoveResult>(`/api/albums/${id}/remove`, { photo_ids }),
+  albumDelete: (id: number) => confirmed<DeleteAlbumResult>(`/api/albums/${id}/delete`, {}),
+  trashPhotos: (photo_ids: number[], reason: string) => confirmed<TrashResult>("/api/trash", { photo_ids, reason }),
+  restorePhotos: (photo_ids: number[]) => post<RestoreResult>("/api/trash/restore", { photo_ids }),
+  /** "Delete forever", step one: what would go (and the token). The person confirms before `purge` runs it. */
+  purgePreview: (photo_ids: number[]) => post<PurgeResult>("/api/trash/purge", { photo_ids, dry_run: true }),
+  purge: (photo_ids: number[], confirm_token: string) =>
+    post<PurgeResult>("/api/trash/purge", { photo_ids, dry_run: false, confirm_token }),
 };
+
+type AlbumRef = { id: number; name: string };
+export type CreateResult = { album: AlbumRef; added: number };
+/** added_ids: the photos this call put in (not the ones that were already there), so an undo takes out only those. */
+export type AddResult = { album: AlbumRef; added: number; already_in_album: number; added_ids?: number[];
+  skipped_missing?: number[]; skipped_trashed?: number[] };
+export type RemoveResult = { album: AlbumRef; removed?: number; would_remove?: number; photo_ids: number[] };
+export type DeleteAlbumResult = { album: AlbumRef; deleted?: boolean };
+export type TrashResult = { trashed?: number; would_trash?: number; photo_ids: number[] };
+export type RestoreResult = { restored: number; photo_ids: number[] };
+export type PurgeResult = { purged?: number; would_purge?: number; photo_ids: number[]; confirm_token?: string | null };
+
+/** A destructive tool's two steps: the dry run, then the identical call with its confirm_token. Nothing to do (no
+ *  token, e.g. none of the photos are in that album) returns the dry run's answer and changes nothing. */
+async function confirmed<T>(url: string, body: Record<string, unknown>): Promise<T> {
+  const dry = await post<T & { confirm_token?: string | null }>(url, { ...body, dry_run: true });
+  if (!dry.confirm_token) return dry;
+  return post<T>(url, { ...body, dry_run: false, confirm_token: dry.confirm_token });
+}
 
 /** The tools API caps listings at 200 per call (photosearch/tools.py MAX_LIMIT). */
 const PAGE_MAX = 200;

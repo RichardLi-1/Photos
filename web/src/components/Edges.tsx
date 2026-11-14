@@ -35,10 +35,10 @@ function Edge({ side, size, soft }: { side: Side; size: string; soft: boolean })
  * bottom edge: its search pill must refract the sharp photos, not an already-blurred strip. Writeups pass `bottom`
  * and `soft` (the lighter edge for text).
  */
-export function Edges({ bottom = false, soft = false }: { bottom?: boolean; soft?: boolean }) {
+export function Edges({ bottom = false, soft = false, left = true }: { bottom?: boolean; soft?: boolean; left?: boolean }) {
   return (
     <>
-      <Edge side="left" size="clamp(20px, 5vw, 84px)" soft={soft} />
+      {left && <Edge side="left" size="clamp(20px, 5vw, 84px)" soft={soft} />}{/* off beside a docked sidebar */}
       <Edge side="right" size="clamp(20px, 5vw, 84px)" soft={soft} />
       <Edge side="top" size="clamp(16px, 4vh, 48px)" soft={soft} />
       {bottom && <Edge side="bottom" size="clamp(24px, 5vh, 56px)" soft={soft} />}

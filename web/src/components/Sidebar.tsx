@@ -1,5 +1,6 @@
-import { useEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref } from "react";
+import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type Ref } from "react";
 import type { Album } from "../api";
+import { decodeDrag, dropEffect, isPhotoDrag, PHOTO_DRAG, type DropTarget } from "../photoActions";
 import { nextIndex, photosLabel, sameView, SIDEBAR_WIDTH, type View } from "../sidebar";
 import { Glass } from "./Glass";
 
@@ -15,7 +16,11 @@ type Props = {
   trashCount?: number;
   note?: string | null;      // hosted demo sandbox: changes are private and temporary
   readHref: string;
+  drop?: SidebarDrop;        // photos dragged from the wall: albums add them, Recently deleted takes them
 };
+
+/** Which items take the photos being dragged right now (none while nothing is), and what a drop does. */
+export type SidebarDrop = { active: boolean; can: (t: DropTarget) => boolean; onDrop: (t: DropTarget, ids: number[]) => void };
 
 const ROW = "flex w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left outline-none min-h-9 max-lg:min-h-11 "
   + "hover:bg-black/[0.05] focus-visible:ring-2 focus-visible:ring-accent dark:hover:bg-white/[0.08] "
@@ -26,7 +31,7 @@ const ROW = "flex w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left ou
  * panel (no refraction: it's big and it slides). The toggle lives outside, in App's top-left toolbar, so it stays put
  * whether the panel is open or closed, like the sidebar button next to a Mac window's traffic lights.
  */
-export function Sidebar({ id, open, modal, current, onSelect, onClose, libraryCount, albums, trashCount, note, readHref }: Props) {
+export function Sidebar({ id, open, modal, current, onSelect, onClose, libraryCount, albums, trashCount, note, readHref, drop }: Props) {
   const nav = useRef<HTMLElement>(null);
 
   // Drawer: focus moves in (to the highlighted item, else the first), the page behind stops scrolling, and Escape
@@ -79,7 +84,7 @@ export function Sidebar({ id, open, modal, current, onSelect, onClose, libraryCo
                 <ul aria-labelledby={`${id}-albums`}>
                   {list.map((a) => (
                     <Item key={a.id} icon={<AlbumIcon />} label={a.name} count={a.count} current={is({ kind: "album", id: a.id })}
-                      onClick={() => onSelect({ kind: "album", id: a.id })} />
+                      onClick={() => onSelect({ kind: "album", id: a.id })} target={{ kind: "album", id: a.id }} drop={drop} />
                   ))}
                 </ul>
               ) : (
@@ -94,7 +99,7 @@ export function Sidebar({ id, open, modal, current, onSelect, onClose, libraryCo
               <div className="mx-2.5 my-3 h-px bg-black/10 dark:bg-white/10" />
               <ul>
                 <Item icon={<TrashIcon />} label="Recently deleted" count={trashCount || undefined} current={is({ kind: "trash" })}
-                  onClick={() => onSelect({ kind: "trash" })} />
+                  onClick={() => onSelect({ kind: "trash" })} target={TRASH} drop={drop} />
               </ul>
             </div>
             <div className="shrink-0 px-2.5 pb-2.5">
@@ -110,15 +115,40 @@ export function Sidebar({ id, open, modal, current, onSelect, onClose, libraryCo
   );
 }
 
-function Item({ icon, label, count, current, onClick }: { icon: ReactNode; label: string; count?: number; current: boolean; onClick: () => void }) {
+const TRASH: DropTarget = { kind: "trash" };
+
+type ItemProps = { icon: ReactNode; label: string; count?: number; current: boolean; onClick: () => void; target?: DropTarget; drop?: SidebarDrop };
+
+/** A sidebar row; with a drop `target`, photos dragged from the wall can be dropped on it (it lights up in the accent). */
+function Item({ icon, label, count, current, onClick, target, drop }: ItemProps) {
+  const [over, setOver] = useState(false);
+  useEffect(() => { if (!drop?.active) setOver(false); }, [drop?.active]);  // the drag ended elsewhere (Escape, a miss)
+  const takes = (e: DragEvent) => !!target && !!drop && isPhotoDrag(e.dataTransfer.types) && drop.can(target);
+  const enter = (e: DragEvent) => {
+    if (!takes(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = dropEffect(target!);
+    setOver(true);
+  };
   return (
     <li>
-      <button data-item onClick={onClick} aria-current={current ? "page" : undefined} className={ROW}>
+      <button data-item onClick={onClick} aria-current={current ? "page" : undefined} data-drop={over || undefined}
+        onDragEnter={enter} onDragOver={enter}
+        onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false); }}
+        onDrop={(e) => {
+          setOver(false);
+          if (!takes(e)) return;
+          e.preventDefault();
+          e.stopPropagation();  // not also App's "drop a photo to search by it"
+          const ids = decodeDrag(e.dataTransfer.getData(PHOTO_DRAG));
+          if (ids) drop!.onDrop(target!, ids);
+        }}
+        className={`${ROW} group data-[drop]:bg-accent! data-[drop]:text-white`}>
         <Icon>{icon}</Icon>
         <span className="min-w-0 flex-1 truncate">{label}</span>
         {count !== undefined && (
           <>
-            <span aria-hidden className="shrink-0 text-[12px] tabular-nums text-black/55 dark:text-white/55">{count.toLocaleString("en-US")}</span>
+            <span aria-hidden className="shrink-0 text-[12px] tabular-nums text-black/55 group-data-[drop]:text-white/85 dark:text-white/55">{count.toLocaleString("en-US")}</span>
             <span className="sr-only">, {photosLabel(count)}</span>
           </>
         )}
@@ -147,7 +177,7 @@ export function SidebarToggle({ ref, open, controls, onClick }: { ref?: Ref<HTML
 function Icon({ children }: { children: ReactNode }) {
   return (
     <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"
-      className="shrink-0 text-accent" aria-hidden>
+      className="shrink-0 text-accent group-data-[drop]:text-white" aria-hidden>
       {children}
     </svg>
   );

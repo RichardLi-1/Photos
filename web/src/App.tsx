@@ -7,11 +7,14 @@ import { AgentCard } from "./components/AgentCard";
 import { AskCard } from "./components/AskCard";
 import { Edges } from "./components/Edges";
 import { MatchCard } from "./components/MatchCard";
+import { usePhotoActions } from "./components/PhotoActions";
 import { SearchBar } from "./components/SearchBar";
 import { Sidebar, SidebarToggle } from "./components/Sidebar";
 import { TestBadge } from "./components/TestBadge";
+import { TileActionsContext } from "./components/Tile";
 import { Wall } from "./components/Wall";
 import { emptyMessage, parsedChips } from "./parsed";
+import { isPhotoDrag } from "./photoActions";
 import { changedLibrary, initialOpen, isOpen, LIBRARY, LIBRARY_KEYS, nextOffset, openReducer, sandboxNote, viewStatus, wallInset, WIDE_QUERY, type View } from "./sidebar";
 import { startVisits } from "./visits";
 import { CASE_STUDY } from "./writeups";
@@ -143,10 +146,11 @@ export default function App() {
     retry: false,
   });
 
-  // Drop a photo anywhere to search by it.
+  // Drop a photo anywhere to search by it. (Not tiles dragged from the wall: they only drop on the sidebar.)
   useEffect(() => {
-    const over = (e: DragEvent) => e.preventDefault();
+    const over = (e: DragEvent) => { if (!isPhotoDrag(e.dataTransfer?.types)) e.preventDefault(); };
     const drop = (e: DragEvent) => {
+      if (isPhotoDrag(e.dataTransfer?.types)) return;
       e.preventDefault();
       const f = [...(e.dataTransfer?.files ?? [])].find((f) => f.type.startsWith("image/"));
       if (f) { setImage(f); setAsk(null); setQuery({ kind: "image", file: f, text: "" }); }
@@ -198,6 +202,11 @@ export default function App() {
     : query ? (search.data?.results.map((r) => r.id) ?? [])
     : viewIds);
   const browsing = !query && !answer && !shownAgentIds;
+  // Selection, the photo menu, drag and drop onto the sidebar, and the toast with Undo (components/PhotoActions.tsx).
+  const actions = usePhotoActions({ order: ids, view: covered ? LIBRARY : view, albums: albums.data,
+    onOpen: (id, rect) => setPicked({ id, rect }),
+    onSimilar: (id, place) => { setPicked(null); setImage(null); setAsk(null); setAgent(null); setQuery({ kind: "similar", id, place }); },
+    resetOn: [query, ask, agent?.data, view] });
   const n = stats.data?.photos;
   const chips = parsedChips(search.data?.parsed);
   const status = agent || ask ? null
@@ -213,10 +222,10 @@ export default function App() {
       {/* Everything but the sidebar and its button goes inert while the drawer is open (focus and screen readers stay in it). */}
       <div inert={drawer}>
       {STRIPES && <div className="fixed inset-0 bg-[repeating-linear-gradient(90deg,#111_0_24px,#fff_24px_48px),repeating-linear-gradient(0deg,transparent_0_46px,#e33_46px_48px)]" />}
-      {!STRIPES && <Wall ids={ids} onEnd={browsing ? onEnd : undefined} inset={inset}
+      {!STRIPES && <TileActionsContext value={actions.tile}><Wall ids={ids} onEnd={browsing ? onEnd : undefined} inset={inset}
         verified={answer && !shownAgentIds ? verified : undefined} story={browsing && view.kind === "library" && !ask && !agent ? { photos: n, hero: stats.data?.demo?.hero } : null}
-        onPick={(id, rect) => setPicked({ id, rect })} />}
-      <Edges />
+        onPick={(id, rect) => setPicked({ id, rect })} /></TileActionsContext>}
+      <Edges left={!(wide && sideOpen)} />{/* no frosted left strip beside the docked sidebar */}
       {picked && (
         <MatchCard key={picked.id} id={picked.id} anchor={picked.rect} ctx={ctx} onClose={closeCard}
           onMore={(id, place) => { setPicked(null); setImage(null); setAsk(null); setQuery({ kind: "similar", id, place }); }} />
@@ -225,7 +234,7 @@ export default function App() {
         text={text}
         onText={setText}
         placeholder={n ? `Try it on ${n.toLocaleString()} public images` : "Search photos"}
-        status={status}
+        status={actions.selectionStatus ?? status}
         image={image}
         onSearch={(t) => {
           if (t && (agentMode || isCommand(t))) sendAgent(t);
@@ -247,14 +256,17 @@ export default function App() {
           <AskCard key={ask.question} data={asked.data} error={asked.error} pending={asked.isFetching}
             hasImage={!!ask.file} onRetry={() => asked.refetch()} onClose={reset} />
         )}
+        {actions.toast}
       </SearchBar>
       </div>
       <p className="sr-only" aria-live="polite">{covered ? "" : viewText}</p>{/* outside the inert part: picking in the drawer announces */}
+      <p className="sr-only" aria-live="polite">{actions.live}</p>
+      {actions.menu}
 
       <Sidebar id={SIDEBAR_ID} open={sideOpen} modal={!wide} current={covered ? null : view} onSelect={select} onClose={closeDrawer}
         libraryCount={browse.data?.pages[0]?.total}
         albums={{ list: albums.data, loading: albums.isPending, error: albums.error?.message ?? null, retry: () => void albums.refetch() }}
-        trashCount={trashCount} note={note} readHref={`?read=${CASE_STUDY}`} />
+        trashCount={trashCount} note={note} readHref={`?read=${CASE_STUDY}`} drop={actions.drop} />
       {/* top-left, like the sidebar button beside a Mac window's traffic lights: same place whether the sidebar is open or not */}
       <div className="fixed top-[calc(max(12px,env(safe-area-inset-top))+10px)] left-[calc(max(12px,env(safe-area-inset-left))+10px)] z-50 flex items-center gap-2">
         <SidebarToggle ref={toggle} open={sideOpen} controls={SIDEBAR_ID} onClick={() => sideDo({ type: "toggle", wide })} />
