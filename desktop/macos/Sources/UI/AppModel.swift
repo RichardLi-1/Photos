@@ -10,6 +10,7 @@ enum GridMode: Equatable {
     case similar(Int64)
     case samePlace(Int64)
     case photo(String)  // a dropped image file name
+    case cleanUp        // the Clean Up section (CleanUpView.swift), not a grid
 }
 
 /// A folder the user granted access to, remembered across launches as a security-scoped bookmark (read-only).
@@ -28,6 +29,9 @@ final class AppModel {
     private(set) var modelsReady = false
     private(set) var modelError: String?
     private(set) var placeAvailable = false
+    private(set) var keywordsAvailable = false
+    private(set) var keywordsEnabled = UserDefaults.standard.bool(forKey: Keys.keywords)
+    private(set) var keywordStatus = PhotosKeywords.Status()
 
     var queryText = ""
     private(set) var mode: GridMode = .browse
@@ -37,17 +41,35 @@ final class AppModel {
     private(set) var elapsed: Duration?
     private(set) var searching = false
     var selection: Int64?
+    var selectedIDs: Set<Int64> = []     // grid multi-select (⌘-click, shift-click); `selection` is the inspector's photo
+    var library = LibraryActionState()   // albums and the album/delete prompts (SelectionActions.swift)
+    let assistant = Assistant()          // Ask and commands from the search field (Assistant.swift)
+    let cleanUp: CleanUpModel            // duplicates, blurry photos, screenshots (CleanUpView.swift)
     var errorMessage: String?
 
     private var accessed: [URL] = []
     private var searchTask: Task<Void, Never>?
     private var lastBrowseRefresh = ContinuousClock.now
 
-    private enum Keys { static let bookmarks = "folderBookmarks", photos = "includePhotosLibrary" }
+    private enum Keys { static let bookmarks = "folderBookmarks", photos = "includePhotosLibrary", keywords = "writePhotosKeywords" }
 
     init(services: DesktopServices = .shared) {
         self.services = services
+        cleanUp = CleanUpModel(services: services)
         restoreFolders()
+        // "find duplicates", "clean up blurry photos"… open Clean Up on the matching filter.
+        assistant.openCleanUp = { [weak self] kind in
+            guard let self else { return }
+            showCleanUp()
+            cleanUp.filter = switch kind {
+            case .exactDuplicate?, .nearDuplicate?: .duplicates
+            case .blurry?: .blurry
+            case .screenshot?, .meme?: .screenshots
+            case .receipt?, .document?, .whiteboard?: .documents
+            case .accidental?, .dark?, .overexposed?: .accidental
+            case nil: .all
+            }
+        }
     }
 
     // MARK: - Startup
@@ -62,6 +84,12 @@ final class AppModel {
         }
         placeAvailable = await services.placeIndex() != nil
         await refreshBrowse()
+        if let keywords = await services.photosKeywords() {
+            keywordsAvailable = true
+            Task { [weak self] in
+                for await s in await keywords.updates() { self?.keywordStatus = s }
+            }
+        }
         guard let indexer = try? await services.indexer() else { return }
         Task { [weak self] in
             for await s in await indexer.updates() {
@@ -71,6 +99,7 @@ final class AppModel {
                 if case .browse = self.mode, finished || ContinuousClock.now - self.lastBrowseRefresh > .seconds(2) {
                     await self.refreshBrowse()
                 }
+                if finished { await self.tagPhotosIfEnabled(); self.cleanUp.indexingFinished() }
             }
         }
         await reindex()
@@ -157,11 +186,60 @@ final class AppModel {
         UserDefaults.standard.set(datas, forKey: Keys.bookmarks)
     }
 
+    // MARK: - Photos keywords (docs/photos-integration.md)
+
+    /// Settings → Photos → "Add keywords to Photos". Turning it off stops writing; it doesn't remove what was written.
+    func setKeywordsEnabled(_ on: Bool) async {
+        keywordsEnabled = on
+        UserDefaults.standard.set(on, forKey: Keys.keywords)
+        if on { await tagPhotosIfEnabled() } else { await services.photosKeywords()?.stop() }
+    }
+
+    func removeAllKeywords() async {
+        keywordsEnabled = false
+        UserDefaults.standard.set(false, forKey: Keys.keywords)
+        await services.photosKeywords()?.removeAll()
+    }
+
+    private func tagPhotosIfEnabled() async {
+        guard keywordsEnabled, includePhotos, PhotosLibrarySource.isAuthorized else { return }
+        await services.photosKeywords()?.start()
+    }
+
+    /// The keywords this photo gets (the match card's chips), whether or not they are written to Photos.
+    func keywords(for id: Int64) async -> [String] {
+        guard let tagger = await services.tagger(), let v = await services.engine.vector(for: id) else { return [] }
+        return tagger.keywords(v)
+    }
+
+    func showInPhotos(_ hit: SearchHit) {
+        guard case .asset(let id)? = PhotoRef(localID: hit.localID) else { return }
+        Task.detached(priority: .userInitiated) {
+            do {
+                if !PhotosScripting.isRunning { try await PhotosScripting.launchHidden() }
+                try PhotosScripting.reveal(id)
+            } catch {
+                await MainActor.run { self.errorMessage = error.localizedDescription }
+            }
+        }
+    }
+
     // MARK: - Search
 
+    /// The search field's Return: a search, a question (Ask) or a command, by `Router`'s rules.
     func submitSearch() {
         let q = queryText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return showAll() }
+        assistant.reset()
+        switch Router.route(q) {
+        case .search: search(q)
+        case .question: ask(q)
+        case .command: runCommand(q)
+        }
+    }
+
+    /// A plain text search; QueryParser reads dates and places out of it.
+    func search(_ q: String) {
         run(.text(q)) { [services] in
             let places = (try? await services.store.placeNames()) ?? []
             let parsed = QueryParser.parse(q, places: places)
@@ -200,18 +278,29 @@ final class AppModel {
         }
     }
 
+    /// Shows the Clean Up section instead of the grid.
+    func showCleanUp() {
+        searchTask?.cancel()
+        mode = .cleanUp
+        hits = []
+        understood = nil; elapsed = nil; queryTags = []; searching = false
+        selection = nil; selectedIDs = []
+        assistant.reset()
+    }
+
     func showAll() {
         searchTask?.cancel()
         mode = .browse
         understood = nil; elapsed = nil; queryTags = []
-        selection = nil
+        selection = nil; selectedIDs = []
+        assistant.reset()
         Task { await refreshBrowse() }
     }
 
-    private func run(_ newMode: GridMode, _ work: @escaping @Sendable () async throws -> (SearchResponse, String?)) {
+    func run(_ newMode: GridMode, _ work: @escaping @Sendable () async throws -> (SearchResponse, String?)) {
         searchTask?.cancel()
         mode = newMode
-        selection = nil
+        selection = nil; selectedIDs = []
         searching = true
         searchTask = Task {
             do {
@@ -257,12 +346,19 @@ final class AppModel {
         case .text(let q): context = .text(q)
         case .similar(let ref), .samePlace(let ref): context = .similar(ref)
         case .photo: context = .photo(tags: queryTags)
-        case .browse: context = .browse
+        case .browse, .cleanUp: context = .browse
         }
         return try? await services.engine.explain(id, context: context)
     }
 
     func hit(_ id: Int64?) -> SearchHit? { id.flatMap { id in hits.first { $0.id == id } } }
+
+    /// Drops photos from the grid right away (after a delete); the index forgets them on the next scan.
+    func removeHits(_ ids: Set<Int64>) {
+        hits.removeAll { ids.contains($0.id) }
+        selectedIDs.subtract(ids)
+        if let s = selection, ids.contains(s) { selection = nil }
+    }
 
     func open(_ hit: SearchHit) {
         if let url = PhotoRef(localID: hit.localID)?.fileURL { NSWorkspace.shared.open(url) }

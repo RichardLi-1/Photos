@@ -7,6 +7,11 @@ struct MatchCard: View {
     let hit: SearchHit
     @State private var explanation: Explanation?
     @State private var loaded = false
+    @State private var keywords: [String] = []
+    @State private var showAllKeywords = false
+    @AppStorage("matchCardKeywordsExpanded") private var keywordsExpanded = true
+
+    private static let keywordLimit = 24  // chips shown before "Show All"
 
     var body: some View {
         ScrollView {
@@ -46,6 +51,8 @@ struct MatchCard: View {
                 .padding(14)
                 .glassBackground(in: RoundedRectangle(cornerRadius: 14), prominent: true)
 
+                if model.keywordsAvailable && !keywords.isEmpty { keywordSection }
+
                 VStack(alignment: .leading, spacing: 8) {
                     Button { model.moreLikeThis(hit.id) } label: { Label("More Like This", systemImage: "square.grid.2x2") }
                     if model.placeAvailable {
@@ -57,6 +64,9 @@ struct MatchCard: View {
                         if PhotoRef(localID: hit.localID)?.fileURL != nil {
                             Button { model.revealInFinder(hit) } label: { Label("Show in Finder", systemImage: "folder") }
                         }
+                        if AppModel.isLibraryPhoto(hit) {
+                            Button { model.showInPhotos(hit) } label: { Label("Show in Photos", systemImage: "photo.on.rectangle") }
+                        }
                     }
                 }
                 .buttonStyle(.bordered)
@@ -67,9 +77,36 @@ struct MatchCard: View {
         .task(id: hit.id) {
             explanation = nil
             loaded = false
+            keywords = []
+            showAllKeywords = false
             explanation = await model.explain(hit.id)
             loaded = true
+            if model.keywordsAvailable { keywords = await model.keywords(for: hit.id) }
         }
+    }
+
+    /// The photo's keywords (the ones "Add keywords to Photos" writes) as chips; clicking one searches for it.
+    private var keywordSection: some View {
+        DisclosureGroup(isExpanded: $keywordsExpanded) {
+            VStack(alignment: .leading, spacing: 8) {
+                FlowLayout(spacing: 6) {
+                    ForEach(showAllKeywords ? keywords : Array(keywords.prefix(Self.keywordLimit)), id: \.self) { k in
+                        Button { model.queryText = k; model.submitSearch() } label: { Chip(text: k) }
+                            .buttonStyle(.plain)
+                            .help(String(localized: "Search for “\(k)”"))
+                    }
+                }
+                if !showAllKeywords && keywords.count > Self.keywordLimit {
+                    Button("Show All \(keywords.count)") { showAllKeywords = true }.buttonStyle(.link)
+                }
+            }
+            .padding(.top, 6)
+        } label: {
+            Text("Keywords").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
+        }
+        .padding(14)
+        .glassBackground(in: RoundedRectangle(cornerRadius: 14))
     }
 
     private func title(_ e: Explanation) -> String {

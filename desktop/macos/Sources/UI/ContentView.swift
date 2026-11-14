@@ -10,7 +10,9 @@ struct ContentView: View {
             Sidebar(model: model)
                 .navigationSplitViewColumnWidth(min: 210, ideal: 240, max: 320)
         } detail: {
-            ResultsView(model: model)
+            Group {
+                if model.mode == .cleanUp { CleanUpView(model: model) } else { ResultsView(model: model) }
+            }
                 .overlay {
                     if dropTargeted {
                         RoundedRectangle(cornerRadius: 12).strokeBorder(Color.accentColor, lineWidth: 3).padding(6)
@@ -29,7 +31,7 @@ struct ContentView: View {
         }
         .searchable(text: $model.queryText, placement: .toolbar, prompt: Text("Describe a photo: “dog on the beach”, “menu with prices”"))
         .onSubmit(of: .search) { model.submitSearch() }
-        .onChange(of: model.queryText) { _, new in if new.isEmpty, model.mode != .browse { model.showAll() } }
+        .onChange(of: model.queryText) { _, new in if new.isEmpty, model.mode != .browse, model.mode != .cleanUp { model.showAll() } }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { model.chooseFolder() } label: { Label("Add Folder", systemImage: "folder.badge.plus") }
@@ -51,6 +53,9 @@ struct Sidebar: View {
             Section("Library") {
                 Button { model.queryText = ""; model.showAll() } label: { Label("All Photos", systemImage: "photo.on.rectangle") }
                     .buttonStyle(.plain)
+                Button { model.queryText = ""; model.showCleanUp() } label: { Label("Clean Up", systemImage: "sparkles") }
+                    .buttonStyle(.plain)
+                    .help("Duplicates, blurry photos, screenshots and accidental shots you may not need")
             }
             Section("Folders") {
                 ForEach(model.folders) { f in
@@ -67,12 +72,12 @@ struct Sidebar: View {
                 Button { model.chooseFolder() } label: { Label("Add Folder…", systemImage: "plus") }.buttonStyle(.plain)
                     .foregroundStyle(.secondary)
             }
-            Section("Photos") {
-                Toggle(isOn: Binding(get: { model.includePhotos }, set: { on in Task { await model.setIncludePhotos(on) } })) {
-                    Label("Photos Library", systemImage: "photo.stack")
+            if !model.includePhotos {  // the toggle lives in Settings → Sources
+                Section("Photos") {
+                    SettingsLink { Label("Add Photos Library…", systemImage: "photo.stack") }
+                        .buttonStyle(.plain).foregroundStyle(.secondary)
+                        .help("Also index your Photos library (Settings → Sources). Only photos stored on this Mac are read; iCloud originals are never downloaded.")
                 }
-                .toggleStyle(.switch).controlSize(.small)
-                .help("Also index your Photos library. Only photos stored on this Mac are read; iCloud originals are never downloaded.")
             }
         }
         .listStyle(.sidebar)
@@ -82,6 +87,13 @@ struct Sidebar: View {
 
 struct StatusPanel: View {
     let model: AppModel
+    @AppStorage(PrivateCloudSetting.key) private var usePrivateCloud = true
+
+    /// Where photos and questions are processed. Private Cloud Compute only exists where Ask does (macOS 27).
+    private var privacyLine: String {
+        PrivateCloudSetting.askSupported && usePrivateCloud ? String(localized: "Private: on this Mac or Apple Private Cloud Compute")
+            : String(localized: "On this Mac only · no network access")
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -106,9 +118,11 @@ struct StatusPanel: View {
                     ProgressView(value: s.fraction).controlSize(.small)
                 }
             }
-            Label("On this Mac only · no network access", systemImage: "lock.shield")
+            Label(privacyLine, systemImage: "lock.shield")
                 .font(.caption2).foregroundStyle(.tertiary)
-                .help("Photos, the index and your searches never leave this Mac. The app is sandboxed without network permission.")
+                .help(PrivateCloudSetting.askSupported && usePrivateCloud
+                      ? String(localized: "Photos, the index and your searches stay on this Mac. Ask may send a hard question to Apple Private Cloud Compute, which doesn’t store it. Turn that off in Settings → Ask.")
+                      : String(localized: "Photos, the index and your searches never leave this Mac. The app is sandboxed without network permission."))
         }
         .padding(10)
         .glassBackground(in: RoundedRectangle(cornerRadius: 12))
@@ -147,9 +161,17 @@ struct ResultsView: View {
             }
         }
         .safeAreaInset(edge: .top) {
-            if model.mode != .browse { ResultHeader(model: model).padding(.horizontal, 12).padding(.top, 8) }
+            let card = model.assistant.card.flatMap { $0.mode == model.mode ? $0 : nil }  // only on the grid it belongs to
+            if model.mode != .browse || card != nil {
+                VStack(spacing: 8) {
+                    if model.mode != .browse { ResultHeader(model: model) }
+                    if let card { CommandCard(model: model, card: card) }
+                }
+                .padding(.horizontal, 12).padding(.top, 8)
+            }
         }
         .navigationTitle(title)
+        .libraryActionDialogs(model)
     }
 
     private var title: String {
@@ -159,6 +181,7 @@ struct ResultsView: View {
         case .similar: String(localized: "More Like This")
         case .samePlace: String(localized: "Same Place")
         case .photo(let name): name
+        case .cleanUp: String(localized: "Clean Up")
         }
     }
 }
@@ -168,7 +191,7 @@ struct Cell: View {
     let hit: SearchHit
 
     var body: some View {
-        let selected = model.selection == hit.id
+        let selected = model.selectedIDs.contains(hit.id) || model.selection == hit.id
         Color.clear
             .aspectRatio(1, contentMode: .fit)
             .overlay { Thumbnail(localID: hit.localID) }
@@ -176,14 +199,8 @@ struct Cell: View {
             .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(Color.accentColor, lineWidth: selected ? 3 : 0) }
             .contentShape(Rectangle())
             .onTapGesture(count: 2) { model.open(hit) }
-            .onTapGesture { model.selection = selected ? nil : hit.id }
-            .contextMenu {
-                Button("More Like This") { model.moreLikeThis(hit.id) }
-                if model.placeAvailable { Button("Same Place") { model.samePlace(hit.id) } }
-                Divider()
-                Button("Open") { model.open(hit) }
-                if PhotoRef(localID: hit.localID)?.fileURL != nil { Button("Show in Finder") { model.revealInFinder(hit) } }
-            }
+            .onTapGesture { model.click(hit, modifiers: NSEvent.modifierFlags) }  // ⌘ toggles, shift selects a range
+            .contextMenu { PhotoActionsMenu(model: model, hit: hit) }
             .accessibilityElement()
             .accessibilityLabel(PhotoRef(localID: hit.localID)?.displayName ?? "")
             .accessibilityAddTraits(selected ? [.isImage, .isSelected] : .isImage)
@@ -208,6 +225,11 @@ struct ResultHeader: View {
                 Text("\(model.hits.count) results · \(e.formatted(.units(allowed: [.milliseconds], width: .narrow)))")
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
+            if !model.searching && model.canSaveResults {
+                Button { model.promptSaveResults() } label: { Label("Save as Album", systemImage: "rectangle.stack.badge.plus") }
+                    .buttonStyle(.borderless)
+                    .help("Make a Photos album of these results (Photos-library photos only)")
+            }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .glassBackground(in: Capsule())
@@ -220,6 +242,7 @@ struct ResultHeader: View {
         case .similar: String(localized: "More like this photo")
         case .samePlace: String(localized: "Same room or place (our trained head)")
         case .photo(let name): String(localized: "Photos like “\(name)”")
+        case .cleanUp: ""
         }
     }
 }

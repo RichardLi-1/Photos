@@ -28,6 +28,12 @@ targets:
         group: Shared/Storage
       - path: ../../ios/Core/Search
         group: Shared/Search
+      - path: ../../ios/Core/Agent         # search-field routing + the command planner
+        group: Shared/Agent
+      - path: ../../ios/Core/Cleanup       # Clean Up stats pass and grouping
+        group: Shared/Cleanup
+      - path: ../../ios/Core/Library       # PhotoKit albums and delete
+        group: Shared/Library
       - path: ../../ios/Core/Indexing/TextRecognizer.swift
         group: Shared/Indexing
       # Models: compiled to .mlmodelc by Xcode, bundled so the app never downloads anything.
@@ -50,11 +56,18 @@ targets:
       - path: ../../ios/Core/Models/siglip2_concepts.f16
         group: Models
         buildPhase: resources
-      # Our trained "same place" head (ml/export_place_head.py).
-      - path: Models/place_head.f32
+      # Photos keyword vocabulary (ml/tag_vocab.py + ml/convert_siglip2.py --part tags; docs/photos-integration.md).
+      - path: ../../ios/Core/Models/siglip2_tags.json
         group: Models
         buildPhase: resources
-      - path: Models/place_head.json
+      - path: ../../ios/Core/Models/siglip2_tags.f16
+        group: Models
+        buildPhase: resources
+      # Our trained "same place" head (ml/export_place_head.py).
+      - path: ../../ios/Core/Models/place_head.f32
+        group: Models
+        buildPhase: resources
+      - path: ../../ios/Core/Models/place_head.json
         group: Models
         buildPhase: resources
     info:
@@ -68,6 +81,7 @@ targets:
         LSMinimumSystemVersion: "15.0"
         NSHumanReadableCopyright: "Private, on-device photo search. Nothing leaves this Mac."
         NSPhotoLibraryUsageDescription: "Photo Search reads your photos on this Mac to make them searchable by description. Nothing is uploaded; iCloud originals are never downloaded."
+        NSAppleEventsUsageDescription: "Photo Search adds keywords to your photos in Photos (only if you turn it on in Settings) and shows search results in Photos."
         ITSAppUsesNonExemptEncryption: false
         NSSupportsAutomaticTermination: false
     entitlements:
@@ -79,6 +93,14 @@ targets:
         com.apple.security.files.user-selected.read-only: true   # folders picked in the Open panel or dropped, read-only
         com.apple.security.files.bookmarks.app-scope: true       # remember those folders across launches
         com.apple.security.personal-information.photos-library: true  # optional Photos library indexing (asks first)
+        # Apple events to Photos only (keywords, Show in Photos), limited to Photos' published scripting access groups;
+        # macOS asks the user once (Privacy & Security -> Automation). docs/photos-integration.md
+        com.apple.security.automation.apple-events: true
+        com.apple.security.scripting-targets:
+          com.apple.Photos:
+            - com.apple.Photos.library.read
+            - com.apple.Photos.library.read-write
+            - com.apple.Photos.spotlight
     settings:
       base:
         PRODUCT_NAME: PhotoSearch

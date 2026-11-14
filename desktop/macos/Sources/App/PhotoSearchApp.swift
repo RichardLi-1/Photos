@@ -32,5 +32,9 @@ struct PhotoSearchApp: App {
                 Button("Add Folder…") { model.chooseFolder() }.keyboardShortcut("o")
             }
         }
+
+        Settings {
+            SettingsView(model: model)
+        }
     }
 }

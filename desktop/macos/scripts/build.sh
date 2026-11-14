@@ -5,7 +5,7 @@
 #   desktop/macos/scripts/build.sh --clean    # …and delete the DerivedData afterwards
 #
 # Needs: Xcode 16+, xcodegen, the Core ML models from ml/convert_siglip2.py (ios/Core/Models/), and the place head from
-# ml/export_place_head.py (desktop/macos/Models/; exported automatically if missing). No network is used.
+# ml/export_place_head.py (ios/Core/Models/; exported automatically if missing). No network is used.
 #
 # Notarizing later (needs a paid Apple Developer account; removes the Gatekeeper "Open Anyway" step):
 #   1. Sign with the Developer ID instead of ad hoc (hardened runtime is already on):
@@ -30,10 +30,10 @@ if [ "$free_gb" -lt 10 ]; then
 fi
 
 for f in SigLIP2ImageEncoder.mlpackage SigLIP2TextEncoder.mlpackage siglip2_tokenizer.json siglip2_merges.bin \
-         siglip2_meta.json siglip2_concepts.json siglip2_concepts.f16; do
+         siglip2_meta.json siglip2_concepts.json siglip2_concepts.f16 siglip2_tags.json siglip2_tags.f16; do
   [ -e "$ROOT/ios/Core/Models/$f" ] || { echo "missing ios/Core/Models/$f: run ml/convert_siglip2.py first (see docs/ios.md)" >&2; exit 1; }
 done
-if [ ! -f "$MAC/Models/place_head.f32" ]; then
+if [ ! -f "$ROOT/ios/Core/Models/place_head.f32" ]; then
   "$ROOT/search/.venv/bin/python" "$ROOT/ml/export_place_head.py"
 fi
 

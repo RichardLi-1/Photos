@@ -40,6 +40,7 @@ enum SelfTest {
         check(sandboxed, "running inside the App Sandbox (container \(env["APP_SANDBOX_CONTAINER_ID"] ?? "none"))")
         let net = networkProbe()
         check(net.blocked, "network is blocked: \(net.detail)")
+        for (label, passed) in keywordMergeCases() { check(passed, "Photos keyword merge: \(label)") }
 
         let work = FileManager.default.temporaryDirectory.appendingPathComponent("selftest-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: work) }
@@ -120,6 +121,15 @@ enum SelfTest {
                           + same.map { PhotoRef(localID: $0.localID)?.displayName ?? "?" }.joined(separator: ", "))
                     check(!same.isEmpty, "same place returns results")
                 }
+                // Photos keywords from the app's own Core ML vector (docs/photos-integration.md).
+                if let tagger = await services.tagger(), let v = await services.engine.vector(for: top.id) {
+                    t = clock.now
+                    let words = tagger.keywords(v)
+                    print("  Photos keywords (\(ms(clock.now - t)), \(words.count)): " + words.prefix(15).joined(separator: ", ") + "…")
+                    check(words.contains("dog"), "keywords for the top “\(queries[0])” photo include “dog”")
+                } else {
+                    check(false, "keyword vocabulary loads")
+                }
             }
             _ = encoder
         } catch {
@@ -131,6 +141,20 @@ enum SelfTest {
 
     /// Tries a TCP connect to 127.0.0.1:9 (discard port, on this Mac, so nothing could leave it anyway). Inside the
     /// sandbox without `com.apple.security.network.client` the kernel refuses with EPERM before any packet is built.
+    /// The rule that protects the user's own Photos keywords (PhotosKeywords.merge); pure, so no Photos access needed.
+    static func keywordMergeCases() -> [(String, Bool)] {
+        let m = PhotosKeywords.merge
+        return [
+            ("adds ours, keeps the user's", m(["Family"], ["dog", "beach"], [], []).final == ["Family", "dog", "beach"]),
+            ("a keyword the user already had stays theirs", m(["Dog"], ["dog"], [], []).ours.isEmpty),
+            ("drops ours that are no longer wanted", m(["dog", "cat"], ["dog"], ["dog", "cat"], []).final == ["dog"]),
+            ("never removes the user's", m(["cat"], [], [], []).final == ["cat"]),
+            ("ours deleted by the user are not re-added",
+             m(["beach"], ["dog", "beach"], ["dog", "beach"], []) == .init(final: ["beach"], ours: ["beach"], userRemoved: ["dog"])),
+            ("remembered removals stay removed", m([], ["dog"], [], ["dog"]).final.isEmpty),
+        ]
+    }
+
     static func networkProbe() -> (blocked: Bool, detail: String) {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { return (true, "socket() refused: \(String(cString: strerror(errno)))") }

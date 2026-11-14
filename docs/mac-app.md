@@ -19,7 +19,7 @@
 - **To let the user opt out of PCC:** Settings → "Use Private Cloud Compute for harder questions", on by default. With it off, Ask answers from on-device results only.
 - **To reuse one toolset:** the model calls `PhotoTools` from `ios/Core` (search, albums, delete), the same tools the iOS app uses.
 - **To answer with evidence:** an Ask card shows the answer plus the photos it is based on. Each photo opens its match card.
-- **To work on older macOS:** Ask and commands appear only where Foundation Models exists (macOS 27). On macOS 15–26 the field only searches.
+- **To work today, without Foundation Models:** this Mac builds with Xcode 16.4 (macOS 15.5 SDK), which can't compile FoundationModels. Commands run on a rule-based planner (`RulePlanner`, ported from `search/mock_agent.py`) behind a `Planner` protocol, where the Foundation Models planner plugs in later. A question runs as a search, and its card says real answers need macOS 27 with Apple Intelligence.
 
 ### Changing photos
 - **To never lose a photo:**
@@ -63,8 +63,11 @@
 ## Files
 | File | Change |
 |---|---|
-| `ios/Core/Search/Router.swift` | search / question / command routing |
-| `ios/Core/Agent/` | Foundation Models planner, PCC escalation, preview and confirm executor |
-| `ios/Core/Cleanup/` | port of `cleanup.py` |
-| `ios/Core/Tools/PhotoTools.swift` | add Save as Album; dry-run previews |
-| `desktop/macos/Sources/UI/` | Ask card, preview card, Clean Up section, multi-select, keyword chips, Settings window |
+| `ios/Core/Agent/Router.swift` (shared with iOS) | search / question / command routing (ports `ask.ts`, `agent.ts`) |
+| `ios/Core/Agent/Planner.swift`, `OnDeviceModel.swift` (shared) | `Planner` protocol + `RulePlanner`; the Foundation Models planner and answers (on-device; compiled with Xcode 26+) |
+| `ios/Core/Cleanup/Cleanup.swift` (shared) | port of `cleanup.py`: stats pass (cleanup.sqlite), grouping |
+| `ios/Core/Library/LibraryActions.swift` (shared) | PhotoKit albums and delete (Recently Deleted) |
+| `desktop/macos/Sources/UI/Assistant.swift`, `CommandCard.swift` | Ask card, preview and confirm executor |
+| `desktop/macos/Sources/UI/CleanUpView.swift` | Clean Up section |
+| `desktop/macos/Sources/UI/SelectionActions.swift` | multi-select, context menu, Save as Album, delete |
+| `desktop/macos/Sources/UI/SettingsView.swift` | Settings window |

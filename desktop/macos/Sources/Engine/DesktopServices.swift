@@ -12,6 +12,9 @@ actor DesktopServices {
     private var indexerInstance: DesktopIndexer?
     private var placeIndexInstance: PlaceIndex?
     private var headFailed = false
+    private var taggerInstance: Tagger?
+    private var keywordsInstance: PhotosKeywords?
+    private var cleanupInstance: Cleanup?
 
     static let shared: DesktopServices = {
         do { return try DesktopServices(directory: LibraryStore.defaultDirectory()) } catch {
@@ -56,6 +59,36 @@ actor DesktopServices {
         indexerInstance = i
         return i
     }
+
+    /// The Photos keyword vocabulary; nil when its resources aren't bundled (then keyword features are hidden).
+    func tagger() async -> Tagger? {
+        if let taggerInstance { return taggerInstance }
+        guard let calibration = try? await encoder().calibration, let t = try? Tagger(calibration: calibration) else { return nil }
+        taggerInstance = t
+        return t
+    }
+
+    /// Writes keywords into Apple Photos (off until the user turns it on in Settings).
+    func photosKeywords() async -> PhotosKeywords? {
+        if let keywordsInstance { return keywordsInstance }
+        guard let tagger = await tagger(), let k = try? PhotosKeywords(directory: directory, reader: reader, tagger: tagger) else { return nil }
+        keywordsInstance = k
+        return k
+    }
+
+    /// Clean Up (docs/mac-app.md): the per-photo stats pass and the duplicate / blurry / screenshot groups.
+    func cleanup() async throws -> Cleanup {
+        if let cleanupInstance { return cleanupInstance }
+        let calibration = try await encoder().calibration
+        if let cleanupInstance { return cleanupInstance }  // another caller made it while we waited
+        let c = try Cleanup(directory: directory, reader: reader, store: store, engine: engine, calibration: calibration) { [weak self] in
+            await self?.isIndexing() ?? false
+        }
+        cleanupInstance = c
+        return c
+    }
+
+    private func isIndexing() async -> Bool { await indexerInstance?.status.isBusy ?? false }
 
     /// nil when the head's weights aren't bundled (then "Same place" is hidden).
     func placeIndex() -> PlaceIndex? {
