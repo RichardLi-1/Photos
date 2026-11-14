@@ -38,6 +38,19 @@ actor IndexReader {
         }
     }
 
+    struct Embedded: Sendable { let id: Int64; let localID: String; let vector: [Float] }
+
+    /// Indexed photos whose localID starts with `prefix` (e.g. Photos-library assets), in id order after `after`.
+    func embedded(prefix: String, after: Int64, limit: Int) throws -> [Embedded] {
+        try db.query("""
+            SELECT id, local_id, embedding FROM photos
+            WHERE embedding IS NOT NULL AND id > ? AND substr(local_id, 1, ?) = ? ORDER BY id LIMIT ?
+            """, [.int(after), .int(Int64(prefix.count)), .text(prefix), .int(Int64(limit))]).compactMap { r in
+            guard let id = r[0].int, let local = r[1].string, let blob = r[2].data else { return nil }
+            return Embedded(id: id, localID: local, vector: SearchMath.floats(fromHalf: blob))
+        }
+    }
+
     func localIDs(_ ids: [Int64]) throws -> [Int64: String] {
         guard !ids.isEmpty else { return [:] }
         let marks = Array(repeating: "?", count: ids.count).joined(separator: ",")

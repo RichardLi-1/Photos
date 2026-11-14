@@ -4,11 +4,11 @@ The head is a residual MLP on the 768-d SigLIP2 vector (search/photosearch/heads
     z = normalize(x @ P^T + W2 · GELU(W1 · x + b1) + b2)          P: 512×768, W1: 1024×768, W2: 512×1024
 Swift applies it with vDSP (desktop/macos/Sources/Engine/PlaceHead.swift), so no Core ML model is needed.
 
-Output (desktop/macos/Models/, gitignored next to the Core ML models):
+Output (ios/Core/Models/, gitignored next to the Core ML models; used by the iOS and Mac apps):
     place_head.f32   little-endian float32: P^T (768×512) | W1^T (768×1024) | b1 (1024) | W2^T (1024×512) | b2 (512)
     place_head.json  shapes, offsets, fuse_w, and a parity fixture (4 library vectors → torch outputs)
 
-usage: search/.venv/bin/python ml/export_place_head.py [--head search/data/models/hotel_head.pt] [--out desktop/macos/Models]
+usage: search/.venv/bin/python ml/export_place_head.py [--head search/data/models/hotel_head.pt] [--out ios/Core/Models]
 """
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def fixture_inputs(n: int = 4) -> np.ndarray:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--head", default=os.path.join(ROOT, "search", "data", "models", "hotel_head.pt"))
-    ap.add_argument("--out", default=os.path.join(ROOT, "desktop", "macos", "Models"))
+    ap.add_argument("--out", default=os.path.join(ROOT, "ios", "Core", "Models"))
     args = ap.parse_args()
 
     guard.acquire(1)  # tiny model, but torch still counts against the machine-wide budget
