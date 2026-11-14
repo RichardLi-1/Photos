@@ -1,15 +1,21 @@
 # Fly.io (fallback host). `fly launch --no-deploy --copy-config` once, then `fly deploy` from the staged dir.
-# shared-cpu-1x / 1 GB, scale to zero: billed only while a machine runs (+ rootfs and snapshot storage while suspended).
+# shared-cpu-2x / 4 GB (room for the agent's 2.5 GB planner model next to the ~370 MB search server), scale to zero:
+# billed only while a machine runs (+ rootfs and snapshot storage while suspended).
 app = "photos-demo"            # change: must be globally unique; also update DEMO_ALLOWED_HOSTS below
 primary_region = "iad"         # NA/EU egress is the cheapest ($0.02/GB); pick the region nearest your visitors
 
 [build]
   dockerfile = "Dockerfile"
+  [build.args]
+    WITH_LLM = "0"   # "1": the builder downloads the pinned planner GGUF (2.5 GB). Off: on a shared CPU it ran at
+                     # 0.2 tokens/s (193 s per command), so the demo keeps the rule-based planner; see docs/deploy.md
 
 [env]
-  DEMO_ALLOWED_HOSTS = "photos-demo.fly.dev"
+  DEMO_ALLOWED_HOSTS = "photos-demo.fly.dev,photos.richardli.dev"
   DEMO_CLIENT_IP_HEADER = "fly-client-ip"   # set by Fly's proxy; not client-controllable
   ORT_THREADS = "1"
+  DEMO_AGENT_LLM = "0"     # "1": the agent plans with the local model (search/llm_planner.py), rules as the fallback
+  DEMO_LLM_THREADS = "2"   # llama.cpp threads: one per shared vCPU
 
 [http_service]
   internal_port = 8080
@@ -19,11 +25,11 @@ primary_region = "iad"         # NA/EU egress is the cheapest ($0.02/GB); pick t
   min_machines_running = 0
   [http_service.concurrency]
     type = "requests"
-    soft_limit = 8
-    hard_limit = 16
+    soft_limit = 40
+    hard_limit = 80   # a page load fetches dozens of thumbnails at once; 16 queued them at the proxy
 
 [[http_service.checks]]
-  grace_period = "20s"
+  grace_period = "30s"   # the model loads in a background thread and never delays /healthz; 30s covers a cold 4 GB VM
   interval = "30s"
   method = "GET"
   path = "/healthz"
@@ -31,4 +37,4 @@ primary_region = "iad"         # NA/EU egress is the cheapest ($0.02/GB); pick t
 
 [[vm]]
   size = "shared-cpu-1x"
-  memory = "1gb"
+  memory = "1gb"   # 4gb + shared-cpu-2x only if WITH_LLM=1 and DEMO_AGENT_LLM=1

@@ -22,7 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SEARCH = os.path.dirname(HERE)
 ROOT = os.path.dirname(SEARCH)
 PHOTOSEARCH = ("search.py", "library.py", "query.py", "places.py", "explain.py", "tools.py", "cleanup.py", "guard.py")
-DEMO = ("demo_server.py", "engine.py", "textenc.py", "visits.py")
+DEMO = ("demo_server.py", "engine.py", "featured.py", "textenc.py", "visits.py", "fetch_model.py", "bench_llm.py")
 
 
 def link_or_copy(src: str, dst: str):
@@ -75,7 +75,8 @@ def main():
     shutil.copy2(os.path.join(HERE, "requirements-demo.txt"), os.path.join(o, "requirements.txt"))
     for m in PHOTOSEARCH:
         shutil.copy2(os.path.join(SEARCH, "photosearch", m), os.path.join(o, "app", "photosearch", m))
-    shutil.copy2(os.path.join(SEARCH, "mock_agent.py"), os.path.join(o, "app", "mock_agent.py"))
+    for m in ("mock_agent.py", "llm_planner.py"):  # the agent: rules + the optional local-model planner
+        shutil.copy2(os.path.join(SEARCH, m), os.path.join(o, "app", m))
     for m in DEMO:
         shutil.copy2(os.path.join(HERE, m), os.path.join(o, "app", "demo", m))
     shutil.copytree(web, os.path.join(o, "app", "web"))

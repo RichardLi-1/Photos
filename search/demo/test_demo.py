@@ -2,8 +2,12 @@
 import io
 import json
 import os
+import sqlite3
 import sys
 import tarfile
+import time
+import types
+import zlib
 
 import numpy as np
 import pytest
@@ -100,27 +104,43 @@ AI_ENV = ("DISCORD_WEBHOOK_URL",)
 SAME = {"sec-fetch-site": "same-origin"}
 
 
+# 6 photos: two in Kyoto (one search, "find kyoto", returns exactly those), the rest elsewhere
+PLACES = ["Kyoto, Japan", "Kyoto, Japan", "Paris, France", "Paris, France", "Lima, Peru", None]
+
+
+class FakeText:
+    """DemoEncoder look-alike: hashed unit vectors for text, no ONNX model."""
+    name, has_text = "fake", True
+
+    def __init__(self, dim):
+        self.dim, self.text = dim, types.SimpleNamespace(_cache={})
+
+    def texts(self, texts, bs=16):
+        return np.stack([unit(1, self.dim, zlib.crc32(t.encode()))[0] for t in texts])
+
+
 @pytest.fixture(scope="module")
 def demo(tmp_path_factory):
-    """demo_server on a fake bundle: a tiny sqlite + a stub searcher, so no model or real bundle is loaded."""
-    import sqlite3
-    import types
-
+    """demo_server on a fake bundle: a real DemoSearcher over 6 random int8 vectors + a hashed text encoder, so
+    search / browse / similar / the agent all run, and no model or real bundle is loaded."""
     import engine
     import photosearch.explain
     from photosearch import tools
+    from photosearch.library import SCHEMA
     d = tmp_path_factory.mktemp("bundle")
     (d / "manifest.json").write_text('{"publishable": true}')
     db = sqlite3.connect(d / "library.sqlite")
-    db.execute("CREATE TABLE photos (id INTEGER PRIMARY KEY, taken REAL, ocr_done INT, ocr TEXT, place TEXT, album TEXT)")
-    db.execute("INSERT INTO photos VALUES (1, 0, 1, NULL, 'Kyoto', 'demo')")
+    db.executescript(SCHEMA)  # photos + fts + its triggers, like a real bundle
+    db.executemany("INSERT INTO photos(id, path, album, taken, place, width, height, ocr_done) VALUES (?,?,?,?,?,?,?,1)",
+                   [(i, f"pass/{i}.jpg", "demo", 1.5e9 + i * 86400, p, 640, 480) for i, p in enumerate(PLACES, 1)])
+    db.execute("CREATE TABLE credits (id INTEGER PRIMARY KEY, creator TEXT, license TEXT, license_url TEXT, "
+               "flickr_url TEXT, source_url TEXT, source TEXT)")
+    db.executemany("INSERT INTO credits(id, creator, license) VALUES (?,?,?)", [(i, f"user{i}", "CC BY 2.0") for i in range(1, 7)])
     db.commit()
+    db.close()
     web = tmp_path_factory.mktemp("web")
     (web / "index.html").write_text("<!doctype html><body></body>")
-    S = types.SimpleNamespace(ids=[1], Z=None, X=None, embed_prompted=lambda t: None,
-                              lib=types.SimpleNamespace(db=sqlite3.connect(d / "library.sqlite", check_same_thread=False),
-                                                        row_of={1: 0}, encoder=types.SimpleNamespace(
-                                                            text=types.SimpleNamespace(_cache={}))))
+    ids, X, enc = np.arange(1, 7, dtype=np.int64), QMatrix(*quantize_cols(unit(6, 16, 3))), FakeText(16)
     with pytest.MonkeyPatch.context() as mp:
         for k in AI_ENV:
             mp.delenv(k, raising=False)
@@ -128,13 +148,16 @@ def demo(tmp_path_factory):
         mp.setenv("DEMO_WEB", str(web))
         mp.setenv("DEMO_ALLOWED_HOSTS", "testserver")
         mp.setenv("DEMO_CLIENT_IP_HEADER", "fly-client-ip")
-        mp.setattr(engine, "open_bundle", lambda *a, **k: S)
+        mp.setenv("DEMO_RATE_API", "100000")
+        mp.setattr(engine, "open_bundle", lambda bundle, db_path=None, dense=False: engine.DemoSearcher(
+            engine.DemoLibrary(bundle, db_path, enc), ids, X, None))
         mp.setattr(photosearch.explain, "Explainer", lambda s: None)
         mp.setattr(tools, "_ctx", tools._ctx)  # restored after the module, whatever tools.init does with the stub
         mp.setattr(tools, "_candidates", tools._candidates)
         sys.modules.pop("demo_server", None)
         import demo_server
         from fastapi.testclient import TestClient
+        assert demo_server.EXECUTOR is not None
         yield demo_server, TestClient(demo_server.app)
         sys.modules.pop("demo_server", None)
 
@@ -150,7 +173,7 @@ def sent(monkeypatch):
 
 def test_track_is_a_noop_without_env(demo, sent):
     _, c = demo
-    r = c.post("/api/track", json={"event": "👀 New visitor on /"}, headers=SAME)
+    r = c.post("/api/track", json={"event": "👀 New visitor on photos.richardli.dev/"}, headers=SAME)
     assert r.status_code == 204 and not r.content and sent == []
 
 
@@ -158,12 +181,14 @@ def test_track_posts_and_enriches(demo, sent, monkeypatch):
     _, c = demo
     monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://hook/only")
     h = {**SAME, "fly-client-ip": "203.0.113.9", "fly-region": "nrt"}
-    c.post("/api/track", json={"event": "👀 New visitor on /", "meta": {"🔗 URL": "https://x/"}}, headers=h)
-    c.post("/api/track", json={"event": "👀 New visitor from **ChatGPT**", "webhookType": "ai_referral_visit"}, headers=h)
-    c.post("/api/track", json={"event": "👀 New visitor", "meta": {"🔗 Params": "?promo"}}, headers=h)
+    c.post("/api/track", json={"event": "👀 New visitor on x/", "meta": {"🔗 URL": "https://x/"}}, headers=h)
+    c.post("/api/track", json={"event": "👀 New visitor from **ChatGPT** on x/?utm_source=chatgpt.com",
+                               "webhookType": "ai_referral_visit"}, headers=h)
+    c.post("/api/track", json={"event": "👀 New visitor on x/?promo", "meta": {"🔗 Params": "?promo"}}, headers=h)
     assert [u for u, _ in sent] == ["https://hook/only"] * 3  # one webhook for every visit type
     (_, regular), (_, ai), (_, referral) = sent
     assert regular["color"] == referral["color"] == visits.BLURPLE and ai["color"] == visits.TEAL
+    assert regular["title"] == "👀 New visitor on x/"  # the browser's title, URL and all, as sent
     fields = {f["name"]: f["value"] for f in regular["fields"]}
     assert fields["🌐 IP"] == "203.0.113.9"
     assert fields["📍 Rough location"] == "Tokyo, Japan area (nearest Fly server: nrt)"
@@ -198,16 +223,35 @@ def test_human_score():
 def test_track_adds_human_score(demo, sent, monkeypatch):
     _, c = demo
     monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://hook/only")
-    c.post("/api/track", json={"event": "👀 New visitor on /", "humanSignals": HUMAN}, headers={**SAME, **SAFARI})
+    c.post("/api/track", json={"event": "👀 New visitor on photos.richardli.dev/", "humanSignals": HUMAN},
+           headers={**SAME, **SAFARI})
     fields = {f["name"]: f for f in sent[0][1]["fields"]}
     assert fields["🧍 Human likelihood"]["value"] == "**90/100** (likely human)"
     assert fields["🧾 Why"]["value"] == "+25 mouse moved, +15 scrolled" and fields["🧾 Why"]["inline"] is False
+
+
+def test_track_leave_summary(demo, sent, monkeypatch):
+    """The browser's one leave card per tab (web/src/visits.ts leaveCard): passed through like a visit card."""
+    _, c = demo
+    monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://hook/only")
+    c.post("/api/track", json={"event": "🚪 Left photos.richardli.dev/?read=photos-case-study after 2m 14s",
+                               "meta": {"⏱️ Time on page": "2m 14s", "📜 Scrolled": "62% of the page (4,100 px)"},
+                               "webhookType": "regular_visit", "humanSignals": {**HUMAN, "msObserved": 134000}},
+           headers={**SAFARI, **SAME, "fly-client-ip": "203.0.113.9"})
+    (_, card), = sent
+    assert card["title"] == "🚪 Left photos.richardli.dev/?read=photos-case-study after 2m 14s"
+    assert card["color"] == visits.BLURPLE
+    fields = {f["name"]: f["value"] for f in card["fields"]}
+    assert fields["⏱️ Time on page"] == "2m 14s" and fields["📜 Scrolled"] == "62% of the page (4,100 px)"
+    assert fields["🧍 Human likelihood"] == "**90/100** (likely human)" and fields["🌐 IP"] == "203.0.113.9"
 
 
 def test_visit_type_matches_transit():
     vt = visits.visit_type
     assert vt("👀 New visitor on /", {}, None) == "regular_visit"
     assert vt("👀 New visitor on /", {}, "regular_visit") == "regular_visit"
+    case_study = {"🔗 URL": "https://photos.richardli.dev/?read=photos-case-study"}  # the app's own param, not a referral
+    assert vt("👀 New visitor on photos.richardli.dev/?read=photos-case-study", case_study, "regular_visit") == "regular_visit"
     assert vt("👀 New visitor from **LinkedIn**", {}, None) == "referral_visit"
     assert vt("👀 New visitor — CUSTOM REFERRAL from **X**", {}, None) == "referral_visit"
     assert vt("👋 Quick bounce on /", {"🔗 URL": "https://x/?q"}, None) == "referral_visit"
@@ -232,10 +276,28 @@ def test_ai_fetcher_classification(demo, sent, monkeypatch, capsys, ua, kind):
     assert c.get("/api/stats?q=secret", headers={"user-agent": ua}).status_code == 200
     lines = [json.loads(x) for x in capsys.readouterr().out.splitlines() if x.startswith('{"type": "ai_fetch"')]
     assert [x["kind"] for x in lines] == ([kind] if kind else [])
-    assert all(x["page"] == "/api/stats" for x in lines)  # path only: a query string could carry search text
+    assert all(x["page"] == "testserver/api/stats" for x in lines)  # host + path; q= (search text) dropped
     assert len(sent) == (kind == "user")
     if sent:
         assert sent[0][0] == "https://hook/only" and sent[0][1]["color"] == visits.TEAL
+
+
+def test_ai_fetch_names_host_path_and_scrubbed_query(demo, sent, monkeypatch, capsys):
+    monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://hook/only")
+    _, c = demo
+    ua = {"user-agent": "Mozilla/5.0 (compatible; Claude-User/1.0; +Claude-User@anthropic.com)"}
+    c.get("/?read=photos-case-study&q=my+secret&len=short", headers=ua)
+    c.get("/api/similar/3?q=other+secret&mode=place", headers=ua)
+    out = capsys.readouterr().out
+    assert "secret" not in out and "secret" not in json.dumps(sent)
+    lines = [json.loads(x) for x in out.splitlines() if x.startswith('{"type": "ai_fetch"')]
+    assert [x["page"] for x in lines] == ["testserver/?read=photos-case-study&len=short",
+                                          "testserver/api/similar/:id?mode=place"]
+    card = sent[0][1]
+    assert card["title"] == "🔎 Claude-User read testserver/?read=photos-case-study&len=short for someone"
+    assert {f["name"]: f["value"] for f in card["fields"]}["📄 Page"] == "testserver/?read=photos-case-study&len=short"
+    assert visits.page_label("Photos.RichardLi.dev", "/", "q=a&%71=b&r") == "photos.richardli.dev/?r"
+    assert visits.page_label("photos-demo.fly.dev", "/", "q=a") == "photos-demo.fly.dev/"
 
 
 def test_csp_stays_same_origin(demo):
@@ -250,3 +312,192 @@ def test_healthz_still_exempt_from_host_check(demo):
     assert c.get("/healthz", headers={"host": "10.0.0.5:8080"}).status_code == 200
     assert c.get("/api/stats", headers={"host": "10.0.0.5:8080"}).status_code == 421
     assert c.post("/api/track", json={"event": "x"}, headers={**SAME, "host": "evil.example"}).status_code == 421
+
+
+# ---------------------------------------------------------------- per-visitor sandboxes (albums + trash)
+KYOTO = {1, 2}
+
+
+def visitor(demo, n, **kw):
+    """A browser of its own: own cookie jar, own client IP."""
+    from fastapi.testclient import TestClient
+    return TestClient(demo[0].app, headers={"fly-client-ip": f"198.51.100.{n}"}, **kw)
+
+
+def say(c, text, sid=None):
+    r = c.post("/api/agent/message", json={"text": text, **({"session_id": sid} if sid else {})})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def trash_kyoto(c):
+    """'find kyoto' -> 'delete these' -> preview; returns (session_id, pending)."""
+    sid = say(c, "find kyoto")["session_id"]
+    out = say(c, "delete these", sid)
+    assert set(out["pending"]["photo_ids"]) == KYOTO, out
+    return sid, out["pending"]
+
+
+def ids_of(r):
+    assert r.status_code == 200, r.text
+    return {x["id"] for x in r.json()["results"]}
+
+
+def names(c):
+    return [a["name"] for a in c.get("/api/albums").json()["albums"]]
+
+
+def test_stats_say_agent_writes_with_a_sandbox(demo):
+    demo_block = demo[1].get("/api/stats").json()["demo"]
+    assert demo_block["agent_writes"] is True and demo_block["sandbox_minutes"] == 30
+
+
+def test_sandbox_cookie_only_from_the_agent(demo):
+    c = visitor(demo, 30)
+    for r in (c.get("/api/stats"), c.get("/api/search?q=sunset"), c.get("/api/albums"), c.get("/api/trash")):
+        assert r.status_code == 200 and "set-cookie" not in r.headers  # reading never hands out an id
+    r = c.post("/api/agent/message", json={"text": "help"})
+    sc = r.headers["set-cookie"]
+    assert sc.startswith("demo_sbx=") and "httponly" in sc.lower() and "path=/" in sc.lower()
+    assert "samesite=lax" in sc.lower() and "secure" not in sc.lower()  # plain http (local): no Secure
+    assert len(c.cookies["demo_sbx"]) == 22 and r.headers["cache-control"] == "no-store"
+    assert "set-cookie" not in c.post("/api/agent/message", json={"text": "help"}).headers  # issued once
+    h = visitor(demo, 31).post("/api/agent/message", json={"text": "help"}, headers={"x-forwarded-proto": "https"})
+    assert "secure" in h.headers["set-cookie"].lower()
+    bad = visitor(demo, 32, cookies={"demo_sbx": "../../etc/passwd"})
+    assert bad.post("/api/agent/message", json={"text": "help"}).headers["set-cookie"].startswith("demo_sbx=")
+    assert not demo[0].SANDBOXES.boxes.get("../../etc/passwd")
+
+
+def test_visitors_have_private_albums_and_trash(demo):
+    ds, _ = demo
+    a, b, nobody = visitor(demo, 1), visitor(demo, 2), visitor(demo, 3)
+    assert "Trip" in say(a, "album: Trip")["reply"]
+    assert names(a) == ["Trip"] and names(b) == [] and names(nobody) == []
+    say(b, "album: Other")
+    assert names(a) == ["Trip"] and names(b) == ["Other"]
+    aid = a.get("/api/albums").json()["albums"][0]["id"]
+    assert a.get(f"/api/albums/{aid}").json()["album"]["name"] == "Trip"
+    assert nobody.get(f"/api/albums/{aid}").status_code == 404  # no sandbox: the pristine library has no albums
+    say(a, "rename Trip to Holiday")
+    assert names(a) == ["Holiday"] and names(b) == ["Other"]
+
+    sid, p = trash_kyoto(a)
+    assert a.get("/api/trash").json()["total"] == 0  # a preview changes nothing
+    r = a.post("/api/agent/confirm", json={"session_id": sid, "pending_id": p["id"]})
+    assert r.status_code == 200, r.text
+    t = a.get("/api/trash").json()
+    assert t["ok"] and t["total"] == 2 and {x["id"] for x in t["photos"]} == KYOTO and t["photos"][0]["reason"]
+    assert b.get("/api/trash").json()["total"] == 0 and nobody.get("/api/trash").json()["total"] == 0
+
+    # the shared library never saw any of it: no albums, no trash, not even an audit row
+    db = sqlite3.connect(os.path.join(ds.STATE, "library.sqlite"))
+    assert db.execute("SELECT (SELECT count(*) FROM albums), (SELECT count(*) FROM audit_log), "
+                      "(SELECT count(*) FROM photos WHERE deleted_at IS NOT NULL)").fetchone() == (0, 0, 0)
+
+
+def test_trashed_photos_vanish_for_that_visitor_only(demo):
+    a, b = visitor(demo, 4), visitor(demo, 5)
+    say(a, "album: Everything")
+    aid = a.get("/api/albums").json()["albums"][0]["id"]
+    assert a.get(f"/api/albums/{aid}").json()["album"]["count"] == 6
+    sid, p = trash_kyoto(a)
+    undo = a.post("/api/agent/confirm", json={"session_id": sid, "pending_id": p["id"]}).json()["undo"]
+
+    for c, gone in ((a, KYOTO), (b, set())):
+        assert ids_of(c.get("/api/search?q=kyoto")) == KYOTO - gone          # place filter path
+        assert ids_of(c.get("/api/search?q=a+red+bicycle")) == set(range(1, 7)) - gone  # ranked path
+        assert ids_of(c.get("/api/similar/3")) == set(range(1, 7)) - gone - {3}
+        assert ids_of(c.get("/api/similar/3?mode=place")) == set(range(1, 7)) - gone - {3}
+        br = c.get("/api/browse").json()
+        assert set(br["ids"]) == set(range(1, 7)) - gone and br["total"] == 6 - len(gone)
+        ask = c.post("/api/ask", json={"question": "kyoto"}).json()
+        assert {x["id"] for x in ask["results"]} == KYOTO - gone
+    assert a.get(f"/api/albums/{aid}").json()["album"]["count"] == 4
+    assert {x["id"] for x in a.get(f"/api/albums/{aid}").json()["photos"]} == {3, 4, 5, 6}
+    assert say(a, "find kyoto")["reply"].startswith("Nothing matched")  # the agent's own search agrees
+
+    r = a.post("/api/agent/undo", json={"session_id": sid, "undo_id": undo["id"]})
+    assert r.status_code == 200 and "restored" in r.json()["reply"]
+    assert ids_of(a.get("/api/search?q=kyoto")) == KYOTO and a.get("/api/browse").json()["total"] == 6
+    assert a.get(f"/api/albums/{aid}").json()["album"]["count"] == 6 and a.get("/api/trash").json()["total"] == 0
+
+
+def test_nobody_can_confirm_or_undo_another_visitors_action(demo):
+    a, b = visitor(demo, 6), visitor(demo, 7)
+    sid, p = trash_kyoto(a)
+    for path, body in (("confirm", {"pending_id": p["id"]}), ("cancel", {"pending_id": p["id"]}),
+                       ("undo", {"undo_id": "u_any"})):
+        r = b.post(f"/api/agent/{path}", json={"session_id": sid, **body})
+        assert r.status_code == 404, (path, r.text)
+    assert say(b, "show trash", sid)["session_id"] != sid  # someone else's session id: b just gets a new one
+    assert a.get("/api/trash").json()["total"] == 0 and b.get("/api/trash").json()["total"] == 0
+
+    r = a.post("/api/agent/confirm", json={"session_id": sid, "pending_id": p["id"]})  # still a's to confirm
+    assert r.status_code == 200 and a.get("/api/trash").json()["total"] == 2
+    u = r.json()["undo"]["id"]
+    assert b.post("/api/agent/undo", json={"session_id": sid, "undo_id": u}).status_code == 404
+    assert a.get("/api/trash").json()["total"] == 2
+    assert a.post("/api/agent/undo", json={"session_id": sid, "undo_id": u}).status_code == 200
+    assert a.get("/api/trash").json()["total"] == 0
+
+
+def test_cleanup_stays_off(demo):
+    reply = say(visitor(demo, 8), "clean up duplicates")["reply"]
+    assert "cleanup suggestions are off in the public demo" in reply
+    assert demo[0].demo_call("some_future_tool", {})["error"].startswith("some future tool is turned off")
+
+
+def test_sandboxes_expire_and_get_evicted(demo, monkeypatch):
+    ds, _ = demo
+    SB = ds.SANDBOXES
+    a = visitor(demo, 10)
+    say(a, "album: Soon gone")
+    box = SB.boxes[a.cookies["demo_sbx"]]
+    f = os.path.join(box.dir, "library.sqlite")
+    assert os.path.isfile(f) and os.path.dirname(box.dir) == SB.root
+    tables = {r[0] for r in sqlite3.connect(f).execute("SELECT name FROM sqlite_master")}
+    assert "albums" in tables and "credits" not in tables and "fts" not in tables  # the slim copy
+
+    t0 = time.time()
+    monkeypatch.setattr(SB, "clock", lambda: t0 + ds.SANDBOX_TTL_S - 60)
+    assert names(a) == ["Soon gone"]  # 29 min idle: still there, and this read counts as activity
+    monkeypatch.setattr(SB, "clock", lambda: t0 + 2 * ds.SANDBOX_TTL_S)
+    assert names(a) == [] and a.get("/api/trash").json()["total"] == 0  # 31 min idle: pristine again
+    assert a.cookies["demo_sbx"] not in SB.boxes and not os.path.exists(box.dir) and not SB.boxes
+
+    monkeypatch.setattr(SB, "cap", 2)  # least recently used goes first, files and all
+    vs = [visitor(demo, 20 + i) for i in range(3)]
+    for i, c in enumerate(vs):
+        say(c, f"album: A{i}")
+    dirs = [SB.boxes[c.cookies["demo_sbx"]].dir for c in vs[1:]]
+    assert len(SB.boxes) == 2 and vs[0].cookies["demo_sbx"] not in SB.boxes
+    assert names(vs[0]) == [] and names(vs[1]) == ["A1"] and names(vs[2]) == ["A2"]
+    assert all(os.path.isdir(d) for d in dirs) and len(os.listdir(SB.root)) == 2
+
+    monkeypatch.setattr(SB, "cap", 50)
+    monkeypatch.setattr(SB, "per_ip", 2)  # one client minting cookies only pushes out its own sandboxes
+    same = [visitor(demo, 99) for _ in range(3)]
+    for i, c in enumerate(same):
+        say(c, f"album: S{i}")
+    assert names(same[0]) == [] and names(same[1]) == ["S1"] and names(same[2]) == ["S2"]
+    assert names(vs[1]) == ["A1"] and names(vs[2]) == ["A2"] and len(os.listdir(SB.root)) == 4
+
+
+def test_a_full_sandbox_refuses_more_writes(demo, monkeypatch):
+    c = visitor(demo, 40)
+    say(c, "album: First")
+    monkeypatch.setattr(demo[0], "SANDBOX_MAX_BYTES", 1024)
+    assert "is full" in say(c, "album: Second")["reply"]
+    assert names(c) == ["First"]  # reads still work
+
+
+def test_concurrent_requests_keep_each_visitors_view(demo):
+    from concurrent.futures import ThreadPoolExecutor
+    a, b = visitor(demo, 50), visitor(demo, 51)
+    sid, p = trash_kyoto(a)
+    assert a.post("/api/agent/confirm", json={"session_id": sid, "pending_id": p["id"]}).status_code == 200
+    jobs = [(c, want) for _ in range(12) for c, want in ((a, set()), (b, KYOTO))]
+    with ThreadPoolExecutor(8) as pool:
+        got = list(pool.map(lambda j: ids_of(j[0].get("/api/search?q=kyoto")), jobs))
+    assert got == [want for _, want in jobs]
