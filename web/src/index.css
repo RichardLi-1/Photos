@@ -203,3 +203,7 @@ body {
   -webkit-mask-size: 260% 100%; mask-size: 260% 100%;
 }
 @media (prefers-reduced-motion: reduce) { .writeup .gen-block { animation: none; -webkit-mask-image: none; mask-image: none; } }
+
+/* Story stage (Story.tsx): marks where its swipe catch stops, the point where the panel is fully open */
+.story-snap { position: absolute; left: 0; width: 1px; height: 1px; pointer-events: none; }
+html { scrollbar-gutter: stable; }  /* freezing the page (Story's swipe catch) mustn't shift the layout */

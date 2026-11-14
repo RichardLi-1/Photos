@@ -8,9 +8,13 @@ type Props = { ids: number[]; cols: number; tile: number; width: number; height:
 
 const REDUCED = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-const LOCK_SPEED = 1.8;    // px/ms over SPEED_WINDOW: a fling; a reading scroll is well under 1
+const LOCK_SPEED = 2.2;    // px/ms over SPEED_WINDOW: a real fling; reading is well under 1, a brisk scroll about 2
 const SPEED_WINDOW = 120;  // ms
-const JUMP = 600;          // px in one frame: a programmatic scrollTo, never a swipe
+const INPUT_MS = 1200;     // only a scroll this soon after a wheel or touch event is a swipe (touch momentum outlasts the finger)
+const JUMP = 1200;         // px in one frame with no wheel or touch event since the last: a scrollTo, not a swipe
+const HOLD_MS = 300;       // the page stays frozen at least this long after catching (touch momentum sends no events)
+const MAX_HOLD_MS = 1200;  // and at most this long, even if trackpad momentum keeps coming
+const INPUTS = ["wheel", "touchstart", "touchmove", "touchend"] as const;
 const clamp = (x: number) => Math.min(1, Math.max(0, x));
 const ease = (x: number) => x * x * (3 - 2 * x);  // smoothstep
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -88,79 +92,84 @@ export function Story({ ids: wallIds, cols, tile, width: W, height: H, photos, h
     if (REDUCED || !outer.current) return;
     let raf = 0, on = false;
 
-    // Lock-on: a fast swipe that crosses the point where the panel is fully open stops there, panel open. A slow
-    // scroll passes through as before (the stage holds anyway). Speed is measured over the last ~120 ms, because wheel
-    // input doesn't move the page every frame (frames with no movement are normal). A single big jump in one frame is
-    // programmatic (scrollTo after a search) and never triggers it.
-    const target = 0.425 * D;  // middle of the hold, where p = 1 (t from 0.25 D to 0.6 D)
-    let hist: [number, number][] = [], lastT = NaN, lockStart = 0, lockUntil = 0;
+    // Catching a fast swipe: when the page crosses the middle of the hold (panel fully open) fast, jump there and freeze
+    // the page (overflow: hidden) until the swipe's momentum has died out. Freezing is what stops real trackpad and
+    // touch momentum: browsers don't let a page cancel a gesture's later wheel events, but a page that can't scroll
+    // doesn't move. Released once wheel momentum stops arriving (or after HOLD_MS for touch, which sends none), at
+    // most MAX_HOLD_MS. Speed is measured over SPEED_WINDOW ms, and only scrolls driven by a recent wheel or touch
+    // count: the app's own scrollTo jumps never lock (a frame that moves JUMP px with no input since is one of those).
+    // A new gesture lets go at once: a finger touching down, or wheel deltas growing again after the momentum's decay.
+    const html = document.documentElement;
+    const target = 0.425 * D;
+    let hist: [number, number][] = [], lastT = NaN, holding = false, holdUntil = 0, hardStop = 0, at = 0;
+    let lastInput = -Infinity, fresh = false;  // fresh: a wheel or touch event arrived since the last frame
+    let lockedAt = 0, lastDy = 0;
+    const release = () => { holding = false; html.style.overflow = ""; hist = []; lastT = NaN; };
+    const hold = () => {
+      const now = performance.now();
+      if (now >= holdUntil || now >= hardStop) return release();
+      // keep it there: the browser can still apply a few px of the swipe it had in flight after the jump
+      if (Math.abs(window.scrollY - at) > 0.5) window.scrollTo({ top: at, behavior: "instant" });
+      requestAnimationFrame(hold);
+    };
     const lock = () => {
       const o = outer.current;
       if (!o) return;
-      const html = document.documentElement;
-      html.style.overflow = "hidden";  // ends touch momentum (iOS) on the spot
-      window.scrollTo({ top: window.scrollY + o.getBoundingClientRect().top + target, behavior: "instant" });
-      requestAnimationFrame(() => { html.style.overflow = ""; });
-      lockStart = performance.now();
-      lockUntil = lockStart + 250;
-    };
-    // While locked, swallow the rest of a trackpad's inertia (it keeps sending wheel events after the fingers lift).
-    const swallow = (e: Event) => {
+      html.style.overflow = "hidden";
+      at = window.scrollY + o.getBoundingClientRect().top + target;
+      window.scrollTo({ top: at, behavior: "instant" });
       const now = performance.now();
-      if (now >= lockUntil) return;
-      e.preventDefault();
-      if (e.type === "wheel") lockUntil = Math.min(now + 160, lockStart + 3000);  // macOS inertia can run ~2-3 s
+      holding = true; holdUntil = now + HOLD_MS; hardStop = now + MAX_HOLD_MS; lockedAt = now; lastDy = Infinity;
+      requestAnimationFrame(hold);
     };
-
+    const input = (e: Event) => {
+      const now = performance.now();
+      lastInput = now; fresh = true;
+      if (!holding) return;
+      const dy = e instanceof WheelEvent ? Math.abs(e.deltaY) : 0;
+      const newGesture = e.type === "touchstart" || (now - lockedAt > 150 && dy > 1.5 * lastDy + 4);
+      if (e instanceof WheelEvent) lastDy = dy;
+      if (newGesture) release();
+      else holdUntil = Math.max(holdUntil, now + 120);  // momentum still coming
+    };
     const scroll = () => {
       if (raf) return;
       raf = requestAnimationFrame(() => {
         raf = 0;
         const o = outer.current;
-        if (o) {
+        if (o && !holding) {
           const t = -o.getBoundingClientRect().top, now = performance.now();
-          if (Number.isFinite(lastT) && Math.abs(t - lastT) > JUMP) hist = [];  // programmatic jump: not a swipe
+          const jumped = Number.isFinite(lastT) && Math.abs(t - lastT) > JUMP && !fresh;
+          if (jumped) hist = [];
           hist.push([now, t]);
           while (hist.length > 2 && now - hist[0][0] > SPEED_WINDOW) hist.shift();
           const [t0, y0] = hist[0];
           const v = now > t0 ? Math.abs(t - y0) / (now - t0) : 0;
-          if (now >= lockUntil && Number.isFinite(lastT) && hist.length >= 2 && (lastT - target) * (t - target) < 0
-              && v > LOCK_SPEED) {
-            lock();
-            hist = [];
-            lastT = target;
-          } else {
-            lastT = t;
-          }
+          const swipe = !jumped && now - lastInput < INPUT_MS && hist.length >= 2 && v > LOCK_SPEED;
+          if (swipe && Number.isFinite(lastT) && (lastT - target) * (t - target) < 0) lock();
+          else lastT = t;
         }
+        fresh = false;
         update();
       });
     };
+    const listeners: [string, (e: Event) => void][] = [["scroll", scroll], ...INPUTS.map((t): [string, (e: Event) => void] => [t, input])];
     // only follow the scroll while the item is near the viewport
     const io = new IntersectionObserver(([e]) => {
       if (e.isIntersecting === on) return;
       on = e.isIntersecting;
-      if (on) {
-        window.addEventListener("scroll", scroll, { passive: true });
-        window.addEventListener("wheel", swallow, { passive: false });
-        window.addEventListener("touchmove", swallow, { passive: false });
-        lastT = NaN;
-        hist = [];
-        scroll();
-      } else {
-        window.removeEventListener("scroll", scroll);
-        window.removeEventListener("wheel", swallow);
-        window.removeEventListener("touchmove", swallow);
+      for (const [type, fn] of listeners) {
+        if (on) window.addEventListener(type, fn, { passive: true });
+        else window.removeEventListener(type, fn);
       }
+      if (on) scroll();
     }, { rootMargin: "100% 0px" });
     io.observe(outer.current);
     return () => {
       io.disconnect();
-      window.removeEventListener("scroll", scroll);
-      window.removeEventListener("wheel", swallow);
-      window.removeEventListener("touchmove", swallow);
+      for (const [type, fn] of listeners) window.removeEventListener(type, fn);
       cancelAnimationFrame(raf);
-      document.documentElement.style.overflow = "";
+      if (holding) release();
     };
   }, [W, H, tile, cols, ids.length]);  // update() derives from these
 
@@ -185,7 +194,8 @@ export function Story({ ids: wallIds, cols, tile, width: W, height: H, photos, h
   }
 
   return (
-    <div ref={outer} style={{ height: stageH + D }}>
+    <div ref={outer} className="relative" style={{ height: stageH + D }}>
+      <div aria-hidden className="story-snap" style={{ top: 0.425 * D }} />{/* the middle of the hold: panel fully open */}
       <section className="sticky top-0 overflow-hidden" style={{ height: stageH }}>
         {tiles}
         <div ref={box} className="absolute left-0 top-0 overflow-hidden bg-black/5 will-change-transform dark:bg-white/5" style={{ width: W, height: H, transformOrigin: "0 0" }}>
