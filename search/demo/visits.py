@@ -2,11 +2,13 @@
 
 The local app (search/server.py), iOS, Android and desktop never import this; here every piece is a no-op until its
 env var is set. Webhook URLs stay server-side: the browser only ever calls /api/track.
-  * Human visits: web/src/visits.ts posts a card (referral source, device, landing URL) plus raw human signals to
-    /api/track; report_visit adds a 0-100 human likelihood, the client IP and a rough location, and posts off the
-    request path.
+  * Human visits: web/src/visits.ts posts a visit card (landing URL, referral source, device, scroll depth so far) and,
+    when the visitor leaves after it, one leave summary per tab (time on page, max scroll depth), each with raw human
+    signals, to /api/track; report_visit adds a 0-100 human likelihood, the client IP and a rough location, and posts
+    off the request path.
   * AI fetchers (ChatGPT-User, GPTBot, ClaudeBot, ...) run no JavaScript, so the middleware spots them by User-Agent:
-    report_ai_fetch writes one JSON log line per hit, and posts to Discord only for "user" fetches.
+    report_ai_fetch writes one JSON log line per hit, and posts to Discord only for "user" fetches. Both name the page
+    as host + path + query, scrubbed like the browser's cards (page_label).
 Location: Fly sends no visitor geo-IP headers. It routes each visitor to its nearest server and names that server's
 region in fly-region, so the card shows that city as a rough location. No geo-IP service is called.
 
@@ -23,6 +25,7 @@ import threading
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from urllib.parse import unquote_plus
 
 TEAL, BLURPLE = 0x14B8A6, 0x5865F2  # teal = AI traffic (visits and fetches), blurple = everything else
 MAX_FIELDS, MAX_NAME, MAX_VALUE, MAX_TITLE = 12, 64, 400, 256  # well inside Discord's embed limits (25 / 256 / 1024 / 6000)
@@ -42,6 +45,20 @@ AI_FETCHERS = (
     ("PerplexityBot", "Perplexity", "search"),
 )
 SKIP_PATHS = ("/assets/", "/photo/", "/favicon", "/robots.txt", "/sitemap.xml", "/healthz")  # like Transit's matcher
+
+
+def scrub_query(query: str) -> str:
+    """The raw query string minus every q= (search text), the rest kept as sent. The server's twin of scrubUrl in
+    web/src/visits.ts; also catches an encoded key (%71=)."""
+    return "&".join(p for p in (query or "").split("&") if p and unquote_plus(p.split("=", 1)[0]) != "q")
+
+
+def page_label(host: str | None, path: str, query: str = "") -> str:
+    """How card titles name a page: host + path + scrubbed query, no scheme, e.g.
+    "photos.richardli.dev/?read=photos-case-study". Numeric path segments (photo and album ids) become :id, like
+    scrubUrl's /photo/:id."""
+    q, path = scrub_query(query), re.sub(r"/\d+(?=/|$)", "/:id", path)
+    return f"{(host or '').strip().lower()}{path}{'?' + q if q else ''}"
 
 
 def match_ai_fetcher(user_agent: str | None) -> tuple[str, str, str] | None:
@@ -153,8 +170,9 @@ def enabled() -> bool:
 
 
 def visit_type(event: str, meta: dict, webhook_type: str | None) -> str:
-    """The client's webhookType wins; otherwise a card with params or a "from **X**" label is a referral."""
-    if webhook_type in ("ai_referral_visit", "referral_visit"):
+    """The client's webhookType wins (it knows the app's own params, such as ?read=, aren't referrals); otherwise a card
+    with params or a "from **X**" label is a referral."""
+    if webhook_type in ("ai_referral_visit", "referral_visit", "regular_visit"):
         return webhook_type
     if meta.get("🔗 Params") or "?" in (meta.get("🔗 URL") or ""):
         return "referral_visit"
@@ -225,19 +243,21 @@ def report_visit(body: dict, ip: str | None, region: str | None, headers=None) -
     return kind
 
 
-def report_ai_fetch(user_agent: str | None, path: str, local: bool) -> tuple[str, str, str] | None:
+def report_ai_fetch(user_agent: str | None, path: str, local: bool, host: str | None = None,
+                    query: str = "") -> tuple[str, str, str] | None:
     """Middleware hook: log every AI fetch as one JSON line; Discord only for "user" fetches. Never blocks.
-    Logs the path only (no query string: it could carry search text)."""
+    host: the request's Host header; query: its raw query string. Both name the page (page_label: q= dropped)."""
     f = match_ai_fetcher(user_agent)
     if not f or path.startswith(SKIP_PATHS):
         return None
     token, vendor, kind = f
-    print(json.dumps({"type": "ai_fetch", "vendor": vendor, "bot": token, "kind": kind, "page": path}), flush=True)
+    page = _clip(page_label(host, path, query), MAX_VALUE)
+    print(json.dumps({"type": "ai_fetch", "vendor": vendor, "bot": token, "kind": kind, "page": page}), flush=True)
     url = webhook() if kind == "user" and not local else None
     if url:
-        post(url, {"title": _clip(f"🔎 {token} read {path} for someone", MAX_TITLE), "color": TEAL,
+        post(url, {"title": _clip(f"🔎 {token} read {page} for someone", MAX_TITLE), "color": TEAL,
                    "fields": [{"name": "🤖 Assistant", "value": vendor, "inline": True},
-                              {"name": "📄 Page", "value": _clip(path, MAX_VALUE), "inline": True},
+                              {"name": "📄 Page", "value": page, "inline": True},
                               {"name": "🕒 Time", "value": _now(), "inline": True}],
                    "timestamp": _now()})
     return f
