@@ -5,7 +5,7 @@ import {
   canDrop, clickSelection, dropOp, encodeDrag, failText, MAX_DRAG, menuEntries, NO_SELECTION, perform, PHOTO_DRAG, purgePlan,
   takesPhotosAway, targetIds, type Drag, type MenuItem, type Op, type Point, type Selection,
 } from "../photoActions";
-import { LIBRARY_KEYS, photosLabel, type View } from "../sidebar";
+import { albumsAfter, LIBRARY_KEYS, photosLabel, type View } from "../sidebar";
 import { dragGhost } from "./dragGhost";
 import { PhotoMenu } from "./PhotoMenu";
 import type { SidebarDrop } from "./Sidebar";
@@ -68,6 +68,7 @@ export function usePhotoActions({ order, view, albums, onOpen, onSimilar, resetO
   const run = useCallback(async (op: Op, o: { undoable?: boolean; quiet?: boolean } = {}): Promise<string | null> => {
     try {
       const done = await perform(op, api);
+      qc.setQueryData<Album[]>(["albums"], (list) => albumsAfter(list, op, done));  // the sidebar now; the refetch confirms
       if (takesPhotosAway(op, latest.current.view)) setSel(NO_SELECTION);
       const undo = o.undoable === false ? undefined : done.undo;
       say({ text: done.text, undo: undo && (() => { setToast(null); void run(undo, { undoable: false }); }) });

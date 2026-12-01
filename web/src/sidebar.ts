@@ -1,6 +1,7 @@
 // The sidebar's pure logic (components/Sidebar.tsx renders it): which view the wall shows, whether the sidebar is
 // open, keyboard movement between its items, and the short texts it shows. No React or DOM here, so it is unit-tested.
 import type { AgentReply, Demo } from "./api";
+import type { Done, Op } from "./photoActions";
 
 /** What the wall shows when no search, answer or agent reply is on top of it. */
 export type View = { kind: "library" } | { kind: "album"; id: number } | { kind: "trash" };
@@ -66,9 +67,61 @@ export const LIBRARY_KEYS = [["search"], ["browse"], ["albums"], ["album"], ["tr
 const MUTATING = new Set(["create_album", "add_to_album", "remove_from_album", "rename_album", "delete_album",
   "trash_photos", "restore_photos", "purge_trash"]);
 
+const ran = (s: AgentReply["steps"][number]) => s.status === "done" || s.status === "partial";
+
 /** Did this agent reply change the library? Confirm/undo always may; a typed message did if it ran a mutating tool. */
 export function changedLibrary(reply: AgentReply, mutates: boolean): boolean {
-  return mutates || !!reply.undo || reply.steps.some((s) => MUTATING.has(s.tool) && (s.status === "done" || s.status === "partial"));
+  return mutates || !!reply.undo || reply.steps.some((s) => MUTATING.has(s.tool) && ran(s));
+}
+
+type AlbumState = { id: number; name: string; count: number };
+
+/** The album as an agent reply leaves it, or null. "Make an album" and "add … to" read it back after the change, so
+ *  results.album is already the new state, a whole round trip before a refetch of /api/albums could say so. A read
+ *  that came before a change in the same reply (a rename) is old, so it doesn't count. */
+export function albumAfter(reply: AgentReply): AlbumState | null {
+  const a = reply.results?.view === "album" ? reply.results.album : undefined;
+  if (!a) return null;
+  let read = -1, change = -1;
+  reply.steps.forEach((s, i) => {
+    if (s.tool === "get_album" && s.status === "done") read = i;
+    else if (MUTATING.has(s.tool) && ran(s)) change = i;
+  });
+  return read > change ? a : null;
+}
+
+/** list_albums's order (photosearch/tools.py): by name, ASCII case folded like SQLite's NOCASE, then id. */
+const fold = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+const byName = (a: AlbumState, b: AlbumState) => {
+  const x = fold(a.name), y = fold(b.name);
+  return x < y ? -1 : x > y ? 1 : a.id - b.id;
+};
+
+/** The sidebar's albums with one album's new state written in, where the server will list it (undefined while the
+ *  list hasn't loaded: the refetch fills it). The refetch that follows every change still has the last word. */
+export function upsertAlbum<T extends AlbumState & { cover: number | null }>(list: readonly T[] | undefined, a: AlbumState): T[] | undefined {
+  if (!list) return undefined;
+  const old = list.find((x) => x.id === a.id);
+  const next = { ...old, cover: old?.cover ?? null, ...a } as T;
+  const rest = list.filter((x) => x.id !== a.id);  // the others keep the server's order; only this one moves
+  const at = rest.findIndex((x) => byName(x, next) > 0);
+  return at < 0 ? [...rest, next] : [...rest.slice(0, at), next, ...rest.slice(at)];
+}
+
+/** What a change from the photo menu or a drop (photoActions.ts perform) does to the sidebar's albums, shown as soon
+ *  as it's done; undefined leaves the list to the refetch (trash and restore change counts we can't see from here). */
+export function albumsAfter<T extends AlbumState & { cover: number | null }>(list: readonly T[] | undefined, op: Op, done: Done): T[] | undefined {
+  const grow = (id: number, by: number) => {
+    const a = list?.find((x) => x.id === id);
+    return a && upsertAlbum(list, { id, name: a.name, count: Math.max(0, a.count + by) });
+  };
+  switch (op.kind) {
+    case "create": return done.made && upsertAlbum(list, { ...done.made, count: done.n });
+    case "add": return grow(op.album.id, done.n);
+    case "remove": return grow(op.album.id, -done.n);
+    case "delete-album": return list?.filter((x) => x.id !== op.album.id);
+    default: return undefined;
+  }
 }
 
 // ---------------------------------------------------------------- text

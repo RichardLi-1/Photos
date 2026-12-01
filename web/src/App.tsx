@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { isCommand } from "./agent";
-import { api, queryKey, type AgentAlbum, type AgentReply, type MatchContext, type Query } from "./api";
+import { api, queryKey, type AgentAlbum, type AgentReply, type Album, type MatchContext, type Query } from "./api";
 import { isQuestion } from "./ask";
 import { AgentCard } from "./components/AgentCard";
 import { AskCard } from "./components/AskCard";
@@ -16,7 +16,7 @@ import { TileActionsContext } from "./components/Tile";
 import { Wall } from "./components/Wall";
 import { emptyMessage, parsedChips } from "./parsed";
 import { isPhotoDrag } from "./photoActions";
-import { changedLibrary, initialOpen, isOpen, LIBRARY, LIBRARY_KEYS, nextOffset, openReducer, sandboxNote, viewStatus, wallInset, WIDE_QUERY, type View } from "./sidebar";
+import { albumAfter, changedLibrary, initialOpen, isOpen, LIBRARY, LIBRARY_KEYS, nextOffset, openReducer, sandboxNote, upsertAlbum, viewStatus, wallInset, WIDE_QUERY, type View } from "./sidebar";
 import { startVisits } from "./visits";
 import { CASE_STUDY } from "./writeups";
 
@@ -67,6 +67,9 @@ export default function App() {
       const data = await run(session.current);
       session.current = data.session_id;
       setAgent({ data, busy: false, error: null });
+      // A new or grown album reaches the sidebar with the reply; the refetch below only confirms it.
+      const made = albumAfter(data);
+      if (made) qc.setQueryData<Album[]>(["albums"], (list) => upsertAlbum(list, made));
       if (changedLibrary(data, mutates)) for (const queryKey of LIBRARY_KEYS) qc.invalidateQueries({ queryKey });
     } catch (e) {
       setAgent({ data: null, busy: false, error: (e as Error).message });

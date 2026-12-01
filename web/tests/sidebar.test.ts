@@ -4,8 +4,8 @@ import { test } from "node:test";
 
 import { api, type AgentReply } from "../src/api.ts";
 import {
-  changedLibrary, initialOpen, isOpen, LIBRARY_KEYS, nextIndex, nextOffset, openReducer, photosLabel, sameView,
-  sandboxNote, SIDEBAR_MARGIN, SIDEBAR_WIDTH, viewStatus, wallInset, type Open, type OpenAction,
+  albumAfter, albumsAfter, changedLibrary, initialOpen, isOpen, LIBRARY_KEYS, nextIndex, nextOffset, openReducer, photosLabel, sameView,
+  sandboxNote, SIDEBAR_MARGIN, SIDEBAR_WIDTH, upsertAlbum, viewStatus, wallInset, type Open, type OpenAction,
 } from "../src/sidebar.ts";
 
 test("sameView: kind, and the id for albums", () => {
@@ -82,6 +82,43 @@ test("changedLibrary: confirm/undo, an undo offer, or a finished mutating step",
   assert.ok(!changedLibrary(reply([{ tool: "list_albums", description: "", status: "done" }]), false));
   const keys = LIBRARY_KEYS.map((k) => k[0]);
   for (const k of ["search", "browse", "albums", "album", "trash"]) assert.ok(keys.includes(k), k);
+});
+
+const step = (tool: string, status: AgentReply["steps"][number]["status"] = "done") => ({ tool, description: "", status });
+const trees = { id: 3, name: "Trees", count: 30 };
+
+test("albumAfter: an album read back after the reply's change, not one read before it", () => {
+  const made = reply([step("list_albums"), step("search_photos"), step("create_album"), step("get_album")],
+    { results: { photo_ids: [1], view: "album", album: trees } });
+  assert.deepEqual(albumAfter(made), trees, "make an album: get_album runs after create_album");
+  assert.deepEqual(albumAfter(reply([step("get_album"), step("rename_album")], { results: { photo_ids: [], view: "album", album: trees } })),
+    null, "read, then renamed: the read is old");
+  assert.deepEqual(albumAfter(reply([step("get_album"), step("delete_album", "pending")], { results: { photo_ids: [], view: "album", album: trees } })),
+    trees, "a pending delete hasn't changed it");
+  assert.equal(albumAfter(reply([step("create_album")], { results: { photo_ids: [], view: "photos" } })), null);
+  assert.equal(albumAfter(reply([step("create_album", "failed")])), null);
+});
+
+const list = [{ id: 1, name: "beach", count: 4, cover: 9 }, { id: 2, name: "Zoo", count: 2, cover: null }];
+
+test("upsertAlbum: a new album goes where list_albums puts it (NOCASE name, then id); others keep their order", () => {
+  assert.deepEqual(upsertAlbum(list, trees)?.map((a) => a.name), ["beach", "Trees", "Zoo"]);
+  assert.deepEqual(upsertAlbum(list, { id: 9, name: "Apples", count: 1 })?.map((a) => a.id), [9, 1, 2]);
+  assert.deepEqual(upsertAlbum(list, { id: 1, name: "beach", count: 7 })?.[0], { id: 1, name: "beach", count: 7, cover: 9 }, "keeps the cover");
+  assert.equal(upsertAlbum(list, trees)?.find((a) => a.id === 3)?.cover, null);
+  assert.equal(upsertAlbum(undefined, trees), undefined, "not loaded yet: left to the fetch");
+  assert.equal(list.length, 2, "never changes the cached array");
+});
+
+test("albumsAfter: the sidebar change a menu action or a drop makes", () => {
+  const made = { n: 2, text: "", made: { id: 5, name: "Trip" } };
+  assert.deepEqual(albumsAfter(list, { kind: "create", name: "Trip", ids: [1, 2] }, made)?.map((a) => [a.name, a.count]),
+    [["beach", 4], ["Trip", 2], ["Zoo", 2]]);
+  assert.equal(albumsAfter(list, { kind: "add", album: { id: 1, name: "beach" }, ids: [7, 8] }, { n: 2, text: "" })?.[0].count, 6);
+  assert.equal(albumsAfter(list, { kind: "remove", album: { id: 2, name: "Zoo" }, ids: [7] }, { n: 1, text: "" })?.[1].count, 1);
+  assert.deepEqual(albumsAfter(list, { kind: "delete-album", album: { id: 1, name: "beach" } }, { n: 1, text: "" })?.map((a) => a.id), [2]);
+  assert.equal(albumsAfter(list, { kind: "add", album: { id: 99, name: "Gone" }, ids: [7] }, { n: 1, text: "" }), undefined);
+  assert.equal(albumsAfter(list, { kind: "trash", ids: [7] }, { n: 1, text: "" }), undefined, "counts it can't see: the refetch");
 });
 
 test("viewStatus: the quiet line above the search bar", () => {

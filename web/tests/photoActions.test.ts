@@ -218,6 +218,7 @@ test("new album: made with the photos; undo deletes the album (two steps)", asyn
     return r;
   });
   assert.equal(d.text, "Made “Trip” with 2 photos");
+  assert.deepEqual(d.made, { id: 8, name: "Trip" }, "so the sidebar can list it before /api/albums is fetched again");
   assert.deepEqual(d.undo, { kind: "delete-album", album: { id: 8, name: "Trip" } });
   await withApi((_, b) => (b.dry_run ? { album: { id: 8, name: "Trip" }, confirm_token: "d1" } : { album: { id: 8, name: "Trip" }, deleted: true }),
     async (calls) => {

@@ -5,7 +5,7 @@
 import type { api as Api } from "./api";
 import type { View } from "./sidebar";
 
-type AlbumRef = { id: number; name: string };
+export type AlbumRef = { id: number; name: string };
 
 /** sidebar.ts photosLabel (repeated: a runtime import between src modules would need a file extension under node). */
 const photosLabel = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "photo" : "photos"}`;
@@ -192,7 +192,7 @@ export const TRASH_REASON = "Moved by you";
 /** The tools' per-call caps (photosearch/tools.py MAX_TRASH, MAX_ALBUM_BATCH, MAX_PURGE). */
 const TRASH_BATCH = 200, ALBUM_BATCH = 1000, PURGE_BATCH = 500;
 
-export type Done = { n: number; text: string; undo?: Op };
+export type Done = { n: number; text: string; undo?: Op; made?: AlbumRef };  // made: the album a "create" made
 
 export function chunks<T>(xs: readonly T[], size: number): T[][] {
   const out: T[][] = [];
@@ -225,7 +225,7 @@ export async function perform(op: Op, api: OpsClient): Promise<Done> {
       const r = await api.albumCreate(op.name, first);
       let n = r.added;
       for (const ids of rest) n += (await api.albumAdd(r.album.id, ids)).added;
-      return done(n, { kind: "delete-album", album: r.album });
+      return { ...done(n, { kind: "delete-album", album: r.album }), made: r.album };
     }
     case "remove": {
       const gone: number[] = [];
