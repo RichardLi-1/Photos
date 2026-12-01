@@ -32,6 +32,15 @@
   - write only when a photo's keyword set changes
 - **To respect privacy:** keyword writing is off by default. The toggle notes that keywords sync via iCloud Photos and are end-to-end encrypted only with Advanced Data Protection.
 
+### Setting it up
+- **To explain before macOS asks:** a setup sheet opens on the first launch, before any permission prompt. It says that Photo Search reads only what's on this Mac, never downloads iCloud originals, and changes Photos only after a confirm.
+- **To ask for one thing at a time:** the sheet has four steps. Library access (PhotoKit) comes first, then the first index with live progress, then controlling Photos (Automation, for Show in Photos and keywords), and last a few example searches.
+- **To get past "Don't Allow":** each permission step reads its state live, opens the right Privacy & Security pane, and checks again when the app comes back to the front.
+- **To ask about Automation at all:** macOS only answers for a running app. The sheet opens Photos hidden, asks, and quits Photos again if it was the one that opened it. Show in Photos asks the same way the first time it's used.
+- **To keep keywords a choice:** the keyword switch sits on the Photos step, off, with the iCloud and Advanced Data Protection note right under it.
+- **To come back later:** the sidebar's Add Photos Library…, the empty window and File → Set Up Photos Library… all reopen the sheet. Settings → Photos shows both permissions with the same fixes.
+- **To leave existing setups alone:** the sheet opens by itself only once, and only when no folder or library is set up yet.
+
 ## Verify first (on a test library of about 200 photos, never the real one)
 1. A sandboxed app can set `keywords`.
 2. ✅ The AppleScript media item id equals `PHAsset.localIdentifier` (checked read-only on a 36k-photo library).
@@ -64,4 +73,5 @@ Tune `floor`, `z_min`, `k` and `max` against these targets.
 | `desktop/macos/Sources/Engine/PhotosScripting.swift` | Apple events to Photos: read/write keywords, reveal |
 | `desktop/macos/Sources/Engine/PhotosKeywords.swift` | ledger, merge, run loop, remove all |
 | `desktop/macos/Sources/UI/` | settings toggle and Show in Photos button |
+| `desktop/macos/Sources/UI/PhotosSetup.swift` | the setup sheet and the live permission checks (`PhotosPermissions`) |
 | `desktop/macos/Resources/` | entitlements and Info.plist |

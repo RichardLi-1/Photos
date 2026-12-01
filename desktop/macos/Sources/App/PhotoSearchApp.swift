@@ -30,6 +30,7 @@ struct PhotoSearchApp: App {
         .commands {
             CommandGroup(after: .newItem) {
                 Button("Add Folder…") { model.chooseFolder() }.keyboardShortcut("o")
+                Button("Set Up Photos Library…") { model.openPhotosSetup() }
             }
         }
 

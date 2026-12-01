@@ -41,6 +41,9 @@ struct ContentView: View {
         .alert("Photo Search", isPresented: Binding(get: { model.errorMessage != nil }, set: { if !$0 { model.errorMessage = nil } })) {
             Button("OK", role: .cancel) {}
         } message: { Text(model.errorMessage ?? "") }
+        .sheet(isPresented: $model.photosSetupPresented, onDismiss: { model.photosSetupDismissed() }) {
+            PhotosSetupView(model: model)
+        }
         .task { await model.start() }
     }
 }
@@ -72,11 +75,11 @@ struct Sidebar: View {
                 Button { model.chooseFolder() } label: { Label("Add Folder…", systemImage: "plus") }.buttonStyle(.plain)
                     .foregroundStyle(.secondary)
             }
-            if !model.includePhotos {  // the toggle lives in Settings → Sources
+            if !model.includePhotos {  // once it's on, the toggle lives in Settings → Sources
                 Section("Photos") {
-                    SettingsLink { Label("Add Photos Library…", systemImage: "photo.stack") }
+                    Button { model.openPhotosSetup() } label: { Label("Add Photos Library…", systemImage: "photo.stack") }
                         .buttonStyle(.plain).foregroundStyle(.secondary)
-                        .help("Also index your Photos library (Settings → Sources). Only photos stored on this Mac are read; iCloud originals are never downloaded.")
+                        .help("Also index your Photos library. Only photos stored on this Mac are read; iCloud originals are never downloaded.")
                 }
             }
         }
@@ -256,9 +259,14 @@ struct EmptyState: View {
                 .font(.system(size: 44)).foregroundStyle(.secondary)
             if model.folders.isEmpty && !model.includePhotos {
                 Text("Search your photos by describing them").font(.title2.weight(.semibold))
-                Text("Add a folder, or drop one here. Photo Search reads your photos on this Mac, understands them with on-device models, and never sends anything anywhere.")
-                    .multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth: 440)
-                Button("Add Folder…") { model.chooseFolder() }.controlSize(.large).keyboardShortcut("o")
+                Text("Connect your Photos library, or add a folder (you can also drop one here). Photo Search reads your photos on this Mac, understands them with on-device models, and never sends anything anywhere.")
+                    .multilineTextAlignment(.center).frame(maxWidth: 440)
+                HStack(spacing: 12) {
+                    Button("Set Up Photos Library…") { model.openPhotosSetup() }
+                        .buttonStyle(.borderedProminent)
+                    Button("Add Folder…") { model.chooseFolder() }.keyboardShortcut("o")
+                }
+                .controlSize(.large)
             } else if model.mode == .browse {
                 Text(model.status.isBusy ? "Indexing your photos…" : "No photos indexed yet").font(.title3)
             } else if !model.searching {

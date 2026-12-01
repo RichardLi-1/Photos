@@ -46,17 +46,23 @@ final class AppModel {
     let assistant = Assistant()          // Ask and commands from the search field (Assistant.swift)
     let cleanUp: CleanUpModel            // duplicates, blurry photos, screenshots (CleanUpView.swift)
     var errorMessage: String?
+    var photosSetupPresented = false     // the Photos setup sheet (PhotosSetup.swift)
 
     private var accessed: [URL] = []
     private var searchTask: Task<Void, Never>?
     private var lastBrowseRefresh = ContinuousClock.now
 
-    private enum Keys { static let bookmarks = "folderBookmarks", photos = "includePhotosLibrary", keywords = "writePhotosKeywords" }
+    private enum Keys {
+        static let bookmarks = "folderBookmarks", photos = "includePhotosLibrary", keywords = "writePhotosKeywords"
+        static let setupSeen = "photosSetupSeen"
+    }
 
     init(services: DesktopServices = .shared) {
         self.services = services
         cleanUp = CleanUpModel(services: services)
         restoreFolders()
+        // First launch with nothing to search yet: walk through the Photos setup before macOS asks for anything.
+        photosSetupPresented = !hasSeenPhotosSetup && folders.isEmpty && !includePhotos
         // "find duplicates", "clean up blurry photos"… open Clean Up on the matching filter.
         assistant.openCleanUp = { [weak self] kind in
             guard let self else { return }
@@ -154,17 +160,39 @@ final class AppModel {
     }
 
     func setIncludePhotos(_ on: Bool) async {
-        if on && !PhotosLibrarySource.isAuthorized {
-            let s = await PhotosLibrarySource.requestAccess()
-            guard s == .authorized || s == .limited else {
+        if on {
+            if !(await enablePhotosLibrary()) {
                 errorMessage = String(localized: "Photo Search doesn’t have access to Photos. You can allow it in System Settings → Privacy & Security → Photos.")
-                return
             }
+            return
         }
-        includePhotos = on
-        UserDefaults.standard.set(on, forKey: Keys.photos)
+        includePhotos = false
+        UserDefaults.standard.set(false, forKey: Keys.photos)
         await reindex()
     }
+
+    /// Turns on Photos library indexing, asking macOS for access first if needed. False if access was refused.
+    @discardableResult
+    func enablePhotosLibrary() async -> Bool {
+        if !PhotosLibrarySource.isAuthorized {
+            let s = await PhotosLibrarySource.requestAccess()
+            guard s == .authorized || s == .limited else { return false }
+        }
+        guard !includePhotos else { return true }
+        includePhotos = true
+        UserDefaults.standard.set(true, forKey: Keys.photos)
+        await reindex()
+        return true
+    }
+
+    // MARK: - Photos setup (PhotosSetup.swift)
+
+    var hasSeenPhotosSetup: Bool { UserDefaults.standard.bool(forKey: Keys.setupSeen) }
+
+    func openPhotosSetup() { photosSetupPresented = true }
+
+    /// However the sheet closes, it doesn't open by itself again.
+    func photosSetupDismissed() { UserDefaults.standard.set(true, forKey: Keys.setupSeen) }
 
     private func restoreFolders() {
         var anyStale = false
@@ -217,6 +245,9 @@ final class AppModel {
         Task.detached(priority: .userInitiated) {
             do {
                 if !PhotosScripting.isRunning { try await PhotosScripting.launchHidden() }
+                // The first time, macOS asks the user here; afterwards this only reads the answer.
+                let permission = PhotosScripting.permission(ask: true)
+                if PhotosPermissions.interpret(permission) == .denied { throw PhotosScripting.Failure(code: Int(permission)) }
                 try PhotosScripting.reveal(id)
             } catch {
                 await MainActor.run { self.errorMessage = error.localizedDescription }

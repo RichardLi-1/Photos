@@ -84,6 +84,7 @@ private struct PhotosSettings: View {
 
     var body: some View {
         Form {
+            PhotosPermissionsSection(model: model)
             if !model.keywordsAvailable {
                 Section {
                     Text("Keywords aren’t available: this build doesn’t include the tag vocabulary, or the index isn’t ready yet.")
@@ -142,6 +143,65 @@ private struct PhotosSettings: View {
 
     private func stateIsFailure(_ s: PhotosKeywords.Status) -> Bool {
         if case .failed = s.state { true } else { false }
+    }
+}
+
+/// Both permissions Photos features need, read live, each with its fix (the setup sheet walks through the same two).
+private struct PhotosPermissionsSection: View {
+    let model: AppModel
+    @State private var library = PhotosPermissions.library
+    @State private var automation: PhotosPermissions.Automation = .unknown
+    @State private var asking = false
+
+    var body: some View {
+        Section {
+            LabeledContent("Photos library") {
+                switch library {
+                case .allowed:
+                    Text(model.includePhotos ? "Allowed" : "Allowed · turned off in Sources").foregroundStyle(.secondary)
+                case .notAsked:
+                    Button("Allow…") { Task { await model.enablePhotosLibrary(); library = PhotosPermissions.library } }
+                case .denied:
+                    Button("Open Privacy & Security") { PhotosPermissions.openLibrarySettings() }
+                }
+            }
+            LabeledContent("Control Photos") {
+                switch automation {
+                case .allowed:
+                    Text("Allowed").foregroundStyle(.secondary)
+                case .denied:
+                    Button("Open Privacy & Security") { PhotosPermissions.openAutomationSettings() }
+                case .notAsked, .unknown:
+                    if asking {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Button("Allow…") {
+                            Task {
+                                asking = true
+                                let a = await PhotosPermissions.requestAutomation()
+                                if a != .unknown { automation = a }
+                                asking = false
+                            }
+                        }
+                    }
+                }
+            }
+        } header: {
+            Text("Permissions")
+        } footer: {
+            Text("Controlling Photos is what Show in Photos and keywords use. Both can be changed in System Settings → Privacy & Security.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .task { await refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            Task { await refresh() }
+        }
+    }
+
+    private func refresh() async {
+        library = PhotosPermissions.library
+        let a = await PhotosPermissions.automation()
+        if a != .unknown { automation = a }  // unknown only means Photos isn't running
     }
 }
 
