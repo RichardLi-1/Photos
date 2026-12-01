@@ -105,7 +105,7 @@ export function Sidebar({ id, open, modal, current, onSelect, onClose, libraryCo
             <div className="shrink-0 px-2.5 pb-2.5">
               <a data-item href={readHref} className={ROW}>
                 <Icon><BookIcon /></Icon>
-                <span className="min-w-0 flex-1 truncate">Read more</span>
+                <span className="min-w-0 flex-1 truncate font-semibold">Read more</span>
               </a>
             </div>
           </nav>
