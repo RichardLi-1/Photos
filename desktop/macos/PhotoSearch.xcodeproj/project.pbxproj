@@ -39,6 +39,7 @@
 		831550DBB95562255DB1F45F /* PlaceHead.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5FBE42199D4A4FD4B4925AB /* PlaceHead.swift */; };
 		893A33B4B5A1A2F16DB1E68D /* SearchMath.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67E09F00ECB0D2CA4F5394C5 /* SearchMath.swift */; };
 		8D91EB2060A64FE72D096B3D /* siglip2_tokenizer.json in Resources */ = {isa = PBXBuildFile; fileRef = 29E4CD6F4B3FE2E82BF77D32 /* siglip2_tokenizer.json */; };
+		9CFFCBD37A9227404355C9EA /* Acknowledgements.txt in Resources */ = {isa = PBXBuildFile; fileRef = 14C18CCE74062C84B56C8974 /* Acknowledgements.txt */; };
 		A60FD27776070E0AE6EBAE05 /* SigLIP2ImageEncoder.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = 8898BE5D04660C442A21AA29 /* SigLIP2ImageEncoder.mlpackage */; };
 		A65A568E43E1F90BCC7B57BD /* place_head.json in Resources */ = {isa = PBXBuildFile; fileRef = 026F89DD5C2FC8F5A1B851D2 /* place_head.json */; };
 		A88BE21E257FEAB6CE3FB75D /* siglip2_tags.json in Resources */ = {isa = PBXBuildFile; fileRef = D0569A6171251FDAFE7D5755 /* siglip2_tags.json */; };
@@ -50,6 +51,7 @@
 		E0DD5BB59E2624AE7FC51D2A /* SearchEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E732BD1D27DEBFC551D412B /* SearchEngine.swift */; };
 		E383E7072FAFB86137F5C13B /* Planner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 737C2BC04815AF8F6C7EF40C /* Planner.swift */; };
 		E3C429DE329912C03D2BC2B8 /* DesktopServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC2B48A920C13839C1B17641 /* DesktopServices.swift */; };
+		E83A4C2663CEBC9EFCE0AA13 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 151203AFA5CCBD2C3759728E /* PrivacyInfo.xcprivacy */; };
 		EA801EFCB9D4AFA9A3D3ECB4 /* SelfTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1799DB600D1E0750F751A33C /* SelfTest.swift */; };
 		EAD93D96A2CA9A2BE35DDDF7 /* TextRecognizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04BE73EC66B8A666B01AFF35 /* TextRecognizer.swift */; };
 		F801004ECA355980D574A2B5 /* ConceptExplainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 444DFE9EC809EA001193CEE4 /* ConceptExplainer.swift */; };
@@ -60,6 +62,8 @@
 		026F89DD5C2FC8F5A1B851D2 /* place_head.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = place_head.json; path = ../../ios/Core/Models/place_head.json; sourceTree = "<group>"; };
 		04BE73EC66B8A666B01AFF35 /* TextRecognizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = TextRecognizer.swift; path = ../../ios/Core/Indexing/TextRecognizer.swift; sourceTree = "<group>"; };
 		098C71D1985937ECFC45E613 /* Tagger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tagger.swift; sourceTree = "<group>"; };
+		14C18CCE74062C84B56C8974 /* Acknowledgements.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = Acknowledgements.txt; sourceTree = "<group>"; };
+		151203AFA5CCBD2C3759728E /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		1593454BC213C6B89F6121EF /* IndexReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IndexReader.swift; sourceTree = "<group>"; };
 		1799DB600D1E0750F751A33C /* SelfTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelfTest.swift; sourceTree = "<group>"; };
 		2504F744287EDDEC373BF6AC /* place_head.f32 */ = {isa = PBXFileReference; name = place_head.f32; path = ../../ios/Core/Models/place_head.f32; sourceTree = "<group>"; };
@@ -271,7 +275,9 @@
 		9E1F77B08DC1BDAAE52BD826 /* Resources */ = {
 			isa = PBXGroup;
 			children = (
+				14C18CCE74062C84B56C8974 /* Acknowledgements.txt */,
 				C73AD0323F8C41D1E1176982 /* Assets.xcassets */,
+				151203AFA5CCBD2C3759728E /* PrivacyInfo.xcprivacy */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -424,9 +430,11 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				9CFFCBD37A9227404355C9EA /* Acknowledgements.txt in Resources */,
 				5A449ABAD4F5EFCCFCB9053E /* Assets.xcassets in Resources */,
 				48C4B300E8C3F2FDDA960D94 /* place_head.f32 in Resources */,
 				A65A568E43E1F90BCC7B57BD /* place_head.json in Resources */,
+				E83A4C2663CEBC9EFCE0AA13 /* PrivacyInfo.xcprivacy in Resources */,
 				B3DCB12C5FDC06413116BC6A /* siglip2_concepts.f16 in Resources */,
 				20BED9D2598185A78A61C361 /* siglip2_concepts.json in Resources */,
 				B8C8A6BD59E896F04B5BA300 /* siglip2_merges.bin in Resources */,

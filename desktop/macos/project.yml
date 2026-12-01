@@ -21,6 +21,10 @@ targets:
     sources:
       - path: Sources
       - path: Resources/Assets.xcassets
+      - path: Resources/PrivacyInfo.xcprivacy      # privacy manifest: no tracking, nothing collected
+        buildPhase: resources
+      - path: Resources/Acknowledgements.txt      # license notices (Help → Acknowledgements)
+        buildPhase: resources
       # Shared engine from the iOS app (platform-neutral parts only).
       - path: ../../ios/Core/ML
         group: Shared/ML
