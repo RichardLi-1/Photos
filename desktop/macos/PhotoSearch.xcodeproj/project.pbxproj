@@ -24,6 +24,7 @@
 		3B00589E7E6E875825BC919E /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E17FC2D9DEA94BF5C672372D /* ContentView.swift */; };
 		48C4B300E8C3F2FDDA960D94 /* place_head.f32 in Resources */ = {isa = PBXBuildFile; fileRef = 2504F744287EDDEC373BF6AC /* place_head.f32 */; };
 		4E5F89BFC673F248179B2DE9 /* Tagger.swift in Sources */ = {isa = PBXBuildFile; fileRef = 098C71D1985937ECFC45E613 /* Tagger.swift */; };
+		4FD2D74B3F70728C48FA1523 /* OnDeviceModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68FF134786CBBCB69BF8AD1E /* OnDeviceModel.swift */; };
 		51919DE288B11373FBA916C5 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01EE1827D7D8C8EFF6E3E2DE /* AppModel.swift */; };
 		57853560D0C3E50C34E8E818 /* SigLIPTokenizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36130AF3FDBBA942CE91806A /* SigLIPTokenizer.swift */; };
 		5A449ABAD4F5EFCCFCB9053E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = C73AD0323F8C41D1E1176982 /* Assets.xcassets */; };
@@ -78,6 +79,7 @@
 		58F7C6AE11CB7FFE123B856F /* siglip2_concepts.f16 */ = {isa = PBXFileReference; name = siglip2_concepts.f16; path = ../../ios/Core/Models/siglip2_concepts.f16; sourceTree = "<group>"; };
 		64F67942D1110297DAC5F751 /* SigLIP2TextEncoder.mlpackage */ = {isa = PBXFileReference; name = SigLIP2TextEncoder.mlpackage; path = ../../ios/Core/Models/SigLIP2TextEncoder.mlpackage; sourceTree = "<group>"; };
 		67E09F00ECB0D2CA4F5394C5 /* SearchMath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchMath.swift; sourceTree = "<group>"; };
+		68FF134786CBBCB69BF8AD1E /* OnDeviceModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnDeviceModel.swift; sourceTree = "<group>"; };
 		737C2BC04815AF8F6C7EF40C /* Planner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Planner.swift; sourceTree = "<group>"; };
 		7BF0B8A47730AFAA7E641F7E /* CommandCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommandCard.swift; sourceTree = "<group>"; };
 		7CE8D43FE2C617A2BBA2749E /* PhotosKeywords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotosKeywords.swift; sourceTree = "<group>"; };
@@ -220,6 +222,7 @@
 		712829A410392B06F83FE659 /* Agent */ = {
 			isa = PBXGroup;
 			children = (
+				68FF134786CBBCB69BF8AD1E /* OnDeviceModel.swift */,
 				737C2BC04815AF8F6C7EF40C /* Planner.swift */,
 				C1D29A016452EDCF040B0A60 /* Router.swift */,
 			);
@@ -451,6 +454,7 @@
 				6AC49881DBA2A22197E11549 /* LibraryActions.swift in Sources */,
 				5E13130AC5C70BBF16EADC3F /* LibraryStore.swift in Sources */,
 				2F2E9DB51785FAEE7478E505 /* MatchCard.swift in Sources */,
+				4FD2D74B3F70728C48FA1523 /* OnDeviceModel.swift in Sources */,
 				0846E7992A08F4EADB5404E0 /* PhotoSearchApp.swift in Sources */,
 				8049E68348304D32D8F6B509 /* PhotoSource.swift in Sources */,
 				24348F1A3B8034ED92CB94EA /* PhotosKeywords.swift in Sources */,
