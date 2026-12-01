@@ -6,6 +6,7 @@ import { isQuestion } from "./ask";
 import { AgentCard } from "./components/AgentCard";
 import { AskCard } from "./components/AskCard";
 import { Edges } from "./components/Edges";
+import { MacDownload } from "./components/MacDownload";
 import { MatchCard } from "./components/MatchCard";
 import { usePhotoActions } from "./components/PhotoActions";
 import { SearchBar } from "./components/SearchBar";
@@ -258,6 +259,7 @@ export default function App() {
         )}
         {actions.toast}
       </SearchBar>
+      <MacDownload />{/* top-right, opposite the sidebar button; under the drawer's backdrop and the match card */}
       </div>
       <p className="sr-only" aria-live="polite">{covered ? "" : viewText}</p>{/* outside the inert part: picking in the drawer announces */}
       <p className="sr-only" aria-live="polite">{actions.live}</p>
