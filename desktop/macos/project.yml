@@ -67,13 +67,9 @@ targets:
       - path: ../../ios/Core/Models/siglip2_tags.f16
         group: Models
         buildPhase: resources
-      # Our trained "same place" head (ml/export_place_head.py).
-      - path: ../../ios/Core/Models/place_head.f32
-        group: Models
-        buildPhase: resources
-      - path: ../../ios/Core/Models/place_head.json
-        group: Models
-        buildPhase: resources
+      # Not bundled: our "same place" head (place_head.*). It's trained on Hotels-50K, whose license is unverified
+      # (docs/data-and-licenses.md), so the Mac app ships without it and hides Same place. scripts/verify_release.sh
+      # fails any build that contains it.
     info:
       path: Resources/Info.plist
       properties:

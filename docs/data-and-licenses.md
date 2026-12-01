@@ -31,4 +31,4 @@ For any public demo, use photos you own or that are clearly licensed, such as im
 | DINOv2 (benchmarked) | Apache-2.0 per upstream (**not re-checked**) | n/a |
 | Apple Vision OCR | Part of macOS/iOS | Used through the OS API. No weights are shipped. |
 | ML Kit text recognition (Android, bundled) | Google ML Kit terms (**not reviewed**) | Sends usage metrics to Google with no opt-out, so it is off by default and blocked by the missing INTERNET permission. |
-| Same-place head (`hotel_head.pt`, ours) | Our code. The weights derive from SigLIP2 (Apache-2.0) and Hotels-50K train (unverified). | See the Hotels-50K train row: not product-ready. |
+| Same-place head (`hotel_head.pt`, ours) | Our code. The weights derive from SigLIP2 (Apache-2.0) and Hotels-50K train (unverified). | See the Hotels-50K train row: not product-ready. The Mac app doesn't bundle it, and its release check fails any build that does. |

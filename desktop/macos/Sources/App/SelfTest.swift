@@ -68,13 +68,12 @@ enum SelfTest {
             let encoder = try await services.encoder()
             print("  models loaded in \(ms(clock.now - t)) (Core ML, compute units: all)")
 
-            if let place = await services.placeIndex() {
-                _ = place
-                let head = try PlaceHead()
-                let parity = head.parity()
+            // The Mac app ships without the same-place head (docs/data-and-licenses.md); check it only if a build has it.
+            if await services.placeIndex() != nil {
+                let parity = try PlaceHead().parity()
                 check(parity > 0.9999, String(format: "same-place head matches PyTorch (min cos %.6f)", parity))
             } else {
-                check(false, "same-place head bundled")
+                print("  Same place: not in this build (the head isn't bundled)")
             }
 
             let indexer = try await services.indexer()

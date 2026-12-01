@@ -1,6 +1,6 @@
 #!/bin/bash
 # Headless end-to-end test of the packaged app: unzip dist/PhotoSearch-macOS.zip to a temp dir, stream N photos into
-# the sandboxed app on stdin, index them, run text queries, More like this and Same place, check the network is blocked.
+# the sandboxed app on stdin, index them, run text queries and More like this, check the network is blocked.
 #
 #   desktop/macos/scripts/self_test.sh [IMAGES_DIR] [N]     (default: search/data/flickr1k/images_flickr_1k_test, 20)
 #   APP=/path/PhotoSearch.app desktop/macos/scripts/self_test.sh   # test an app bundle instead of the zip

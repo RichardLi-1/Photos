@@ -2,7 +2,7 @@
 
 **Goal:** the Mac app does everything the web demo does: search, Ask, commands, clean-up, albums. Apple Photos stays the place where photos live. Keywords and Show in Photos are covered in [photos-integration.md](photos-integration.md).
 
-**Today the app has:** search, drop-an-image search, More Like This, Same Place, Why it matched, folders, and the Photos library.
+**Today the app has:** search, drop-an-image search, More Like This, Why it matched, folders, and the Photos library. Same Place is built but left out of the app until the same-place head is retrained on data we may ship ([data & licenses](data-and-licenses.md)).
 
 ## Decisions
 
